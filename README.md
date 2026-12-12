@@ -58,6 +58,8 @@ tail -n 40 "$(./nosc log)"
 
 Follow the supervisor with `tail -f "$(./nosc log)"`. Once the smoke test starts, `tail -f "$(./nosc log --job 103.smoke)"` follows its container log. `Ctrl-C` exits the log viewer. The status table lists job names, failures and their log paths. When load is high, the supervisor waits for its configured CPU and memory reserves.
 
+After preflight, `Starting 103.t1` marks the first acquisition stage. The supervisor logs local copies, direct OpenNeuro S3 downloads, retries and per-image checksum verification. The downloader uses the versioned locations and SHA-256 keys from the pinned dataset's git-annex records. DataLad installation is optional.
+
 After an interruption or a corrected prerequisite, use the following command from the repository root. It checks completed outputs and resumes the remaining graph in a detached session.
 
 ```bash

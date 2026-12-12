@@ -42,7 +42,7 @@ from .derivatives import (
 from .engine import getstate, graph, verified_states
 from .headers import check_headers, describe, probe_all
 from .metrics import itk_matrices, qc_stage
-from .platform import apptainer, copy_subjects, fmriprep_args, host_check, invoke
+from .platform import apptainer, container_check_args, copy_subjects, fmriprep_args, host_check, invoke
 
 
 def public_manifest(c, inv, records, infos, headers, entries):
@@ -188,6 +188,7 @@ class Experiment:
             platform.system() == "Linux", "Linux2 preflight requires Linux. Use dry-run on the Mac."
         )
         self.base.mkdir(parents=True, exist_ok=True)
+        print("Checking the pinned Night Owls catalog and selected input headers", flush=True)
         self.cat = ds.catalog(ROOT / "bids_source", self.c["dataset"])
         self.records = prepare_catalog(self.c, self.cat, self.base)
         size = sum(v["bytes"] for v in self.records.values()) / 2**30
@@ -267,8 +268,22 @@ class Experiment:
                 or k == "scans.json"
             }
             # Data and anatomy stages never write the same source object concurrently.
-            for k, v in wanted.items():
-                ds.fetch_one(self.src, v, self.c["paths"]["sources"], k, self.cat)
+            image_count = sum(k.endswith(".nii.gz") for k in wanted)
+            done = 0
+            with log.open("a", buffering=1) as acquisition_log:
+
+                def progress(message):
+                    print(message, file=acquisition_log)
+                    print(f"{job.name} {message}", flush=True)
+
+                progress(
+                    f"Checking local inputs and fetching missing images from OpenNeuro S3 ({image_count} images)"
+                )
+                for k, v in wanted.items():
+                    ds.fetch_one(self.src, v, self.c["paths"]["sources"], k, self.cat, progress)
+                    if k.endswith(".nii.gz"):
+                        done += 1
+                        progress(f"Verified image {done}/{image_count}: {Path(k).name}")
             selected = [] if job.kind == "t1" else runlist
             ds.stage_view(self.src, view, wanted, p, selected, p["holdout_session"])
             audit = self.validate_view(view, p, selected, "dynamic", local, call)
@@ -493,7 +508,7 @@ class Experiment:
             call(
                 "exec",
                 [(view, "/bids", "ro")],
-                ["python", "/nosc-code/container_check.py", "associations", p["subject"], mode],
+                container_check_args("associations", p["subject"], mode),
             )
             verified.append(local / "associations.json")
         return verified

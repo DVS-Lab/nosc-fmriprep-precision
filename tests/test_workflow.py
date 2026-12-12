@@ -2,6 +2,7 @@ import copy
 import hashlib
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,7 +24,7 @@ from noscflow.engine import (
     verified_states,
 )
 from noscflow.headers import check_headers, describe
-from noscflow.platform import fmriprep_args, slots
+from noscflow.platform import apptainer, container_check_args, fmriprep_args, invoke, slots
 from noscflow.cli import PUBLIC
 
 
@@ -38,6 +39,35 @@ class TempTest(unittest.TestCase):
 
 
 class PlanTests(TempTest):
+    def test_container_check_uses_standard_library_platform(self):
+        command = container_check_args("environment")
+        checker = ROOT / "noscflow/container_check.py"
+        argv = apptainer(self.c, "exec", [], command)
+        self.assertIn(f"{checker}:{command[2]}:ro", argv)
+        self.assertEqual(command[:3], container_check_args("associations", "103", "dynamic")[:3])
+        # Model both the old script directory and a host-injected Python path.
+        (self.tmp / "platform.py").write_text("raise ImportError('shadowed platform')\n")
+        script = self.tmp / checker.name
+        script.write_text("import platform, numpy\nprint(platform.system())\n")
+        command[0], command[2] = sys.executable, str(script)
+        subprocess.run(
+            command,
+            check=True,
+            capture_output=True,
+            cwd=self.tmp,
+            env={**os.environ, "PYTHONPATH": str(self.tmp)},
+        )
+
+    def test_failed_command_shows_only_current_diagnostics(self):
+        log = self.tmp / "preflight.log"
+        log.write_text("previous attempt\n")
+        with self.assertRaises(RuntimeError) as caught:
+            invoke([sys.executable, "-c", "raise ValueError('missing required input')"], log)
+        message = str(caught.exception)
+        self.assertIn("ValueError: missing required input", message)
+        self.assertNotIn("previous attempt", message)
+        self.assertEqual(message.count(str(log)), 1)
+
     def test_matrix_and_arguments(self):
         expected = {
             "A": ("run", "mean-field"),
@@ -268,7 +298,10 @@ class DataTests(TempTest):
         f = self.tmp / "network"
         f.write_bytes(data)
         info = {"bytes": 4, "sha256": hashlib.sha256(data).hexdigest(), "url": f.as_uri()}
-        result = ds.fetch_one(self.tmp / "store", info, [source], "a.nii.gz", None)
+        events = []
+        result = ds.fetch_one(self.tmp / "store", info, [source], "a.nii.gz", None, events.append)
+        self.assertTrue(events[0].startswith("Copying local candidate"))
+        self.assertTrue(events[1].startswith("Downloading a.nii.gz"))
         self.assertEqual(result.read_bytes(), data)
         self.assertEqual((source / "a.nii.gz").read_bytes(), b"xxxx")
         f.unlink()

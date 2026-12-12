@@ -11,6 +11,14 @@ from pathlib import Path
 from .config import ROOT, VERSION, checksum, read, require, save
 
 
+CONTAINER_CHECK = "/nosc-container-check.py"
+
+
+def container_check_args(*args):
+    # Keep sibling files and host Python paths out of imports in the image.
+    return ["python", "-I", CONTAINER_CHECK, *args]
+
+
 def memory_cpu():
     cpus = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
     meminfo = Path("/proc/meminfo")
@@ -99,7 +107,7 @@ def apptainer(c, mode, binds, args):
     mounts = [
         (p["templateflow"], "/tf", "ro"),
         (p["license"], "/opt/fs-license.txt", "ro"),
-        (ROOT / "noscflow", "/nosc-code", "ro"),
+        (ROOT / "noscflow/container_check.py", CONTAINER_CHECK, "ro"),
         *binds,
     ]
     omp = c["resources"]["omp"]
@@ -181,6 +189,7 @@ def fmriprep_args(c, sub, stage, cond=None, cache=False):
 def invoke(argv, logfile, lock_fd=None, capture=None):
     with logfile.open("a") as log:
         print("$ " + shlex.join(map(str, argv)), file=log, flush=True)
+        output_start = log.tell()
         cmd = list(map(str, argv))
         measure = Path("/usr/bin/time").is_file() and platform.system() == "Linux"
         if measure:
@@ -206,9 +215,12 @@ def invoke(argv, logfile, lock_fd=None, capture=None):
                     pass_fds=() if lock_fd is None else (lock_fd,),
                 )
         except subprocess.CalledProcessError as exc:
-            raise RuntimeError(
-                f"Command exited {exc.returncode}. Inspect {capture or logfile} and {logfile}"
-            ) from exc
+            with logfile.open("rb") as recorded:
+                recorded.seek(max(output_start, logfile.stat().st_size - 8192))
+                tail = recorded.read().decode(errors="replace").strip().splitlines()[-32:]
+            detail = "\n" + "\n".join(tail) if tail else ""
+            locations = f"{logfile} and {capture}" if capture else str(logfile)
+            raise RuntimeError(f"Command exited {exc.returncode}. See {locations}.{detail}") from exc
 
 
 def copy_subjects(source, dest):
@@ -275,12 +287,14 @@ def host_check(c, private, raw_gib):
     identity = [str(image), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
     receipt = private / "container.json"
     prior = read(receipt) if receipt.is_file() else {}
+    print("Checking fMRIPrep image identity", flush=True)
     digest = prior["sha256"] if prior.get("identity") == identity else checksum(image)
     save(receipt, {"identity": identity, "sha256": digest})
     private.mkdir(parents=True, exist_ok=True)
     log = private / "preflight.log"
     binds = [(private, "/check", "rw"), (p["scratch"], "/scratchcheck", "rw"), (private, "/work", "rw")]
-    invoke(apptainer(c, "exec", binds, ["python", "/nosc-code/container_check.py", "environment"]), log)
+    print("Checking software and mounts inside the fMRIPrep image", flush=True)
+    invoke(apptainer(c, "exec", binds, container_check_args("environment")), log)
     software = read(private / "environment.json")
     require(software["fmriprep"] == VERSION, f"Expected {VERSION}, found {software['fmriprep']}")
     software.update(

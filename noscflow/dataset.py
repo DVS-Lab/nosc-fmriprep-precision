@@ -171,7 +171,7 @@ def valid_payload(path, info):
     return path.is_file() and path.stat().st_size == info["bytes"] and checksum(path) == info["sha256"]
 
 
-def fetch_one(dest, info, sources, rel, cat):
+def fetch_one(dest, info, sources, rel, cat, progress=None):
     target = dest / rel
     if not target.is_symlink() and valid_payload(target, info):
         return target
@@ -186,6 +186,8 @@ def fetch_one(dest, info, sources, rel, cat):
     for source in sources:
         source_file = Path(source) / rel
         if source_file.is_file() and source_file.stat().st_size == info["bytes"]:
+            if progress:
+                progress(f"Copying local candidate {rel}")
             tmp = target.with_name(target.name + "." + uuid.uuid4().hex + ".partial")
             shutil.copyfile(source_file, tmp)
             if valid_payload(tmp, info):
@@ -196,6 +198,10 @@ def fetch_one(dest, info, sources, rel, cat):
     for attempt in range(3):
         tmp = target.with_name(target.name + "." + uuid.uuid4().hex + ".partial")
         try:
+            if progress:
+                progress(
+                    f"Downloading {rel} ({info['bytes'] / 2**20:.1f} MiB, attempt {attempt + 1}/3)"
+                )
             with urllib.request.urlopen(info["url"], timeout=120) as response, tmp.open("xb") as out:
                 shutil.copyfileobj(response, out, length=2 << 20)
             require(valid_payload(tmp, info), f"Payload checksum/size mismatch: {rel}")
