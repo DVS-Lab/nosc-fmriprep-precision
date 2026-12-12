@@ -248,6 +248,8 @@ __marimo__/
 !/qc/contrasts.tsv
 !/qc/motion.tsv
 !/qc/jobs.tsv
+!/qc/summary.tsv
+!/qc/omissions.tsv
 /figures/*
 !/figures/figure2.png
 !/figures/figure2.pdf
@@ -259,6 +261,8 @@ __marimo__/
 !/manifests/software.json
 
 !/manifests/sessions.tsv
+!/manifests/cohort-runs.tsv
+/results/
 sub-*_*.json
 *_scans.tsv
 /participants.tsv

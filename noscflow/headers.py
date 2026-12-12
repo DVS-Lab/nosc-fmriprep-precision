@@ -79,11 +79,10 @@ def check_headers(headers, p):
             )
         if common:
             require(
-                np.allclose(common["zooms"], h["zooms"], atol=1e-3, rtol=0)
-                and common["shape"][:3] == h["shape"][:3]
-                and common["orientation"] == h["orientation"],
-                f"Incompatible cross-run geometry for subject template: {r.prefix}",
+                np.allclose(common["zooms"], h["zooms"], atol=1e-3, rtol=0),
+                f"Incompatible voxel sizes for the rc1 subject template: {r.prefix}",
             )
-        common = h
+        else:
+            common = h
         result[r.prefix] = h
     return result

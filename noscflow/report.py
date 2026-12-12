@@ -12,7 +12,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from .config import ROOT, atomic, read, require, save
+from .config import atomic, read, require, save, holdouts
 from .dataset import tsv
 from .engine import acquire, verified_states
 from .metrics import anatomy_grid, displacement_mm, finite_corr
@@ -96,16 +96,45 @@ def paired(rows, motion, contrasts):
     return result
 
 
+def matched_pairs(items):
+    """One nearest training visit per held-out task/run, plus within-visit repeats."""
+    visits = defaultdict(list)
+    training = defaultdict(list)
+    evaluation = []
+    for key in sorted(items):
+        row = items[key]["row"]
+        subject_task = row["participant"], row["task"]
+        visits[subject_task, row["session"]].append(key)
+        identity = subject_task, row["run"]
+        if row["evaluation_session"]:
+            evaluation.append((key, identity))
+        else:
+            training[identity].append(key)
+    for visit in visits.values():
+        yield from itertools.combinations(visit, 2)
+    for key, identity in evaluation:
+        if training[identity]:
+            session = items[key]["row"]["session"]
+
+            def distance(other):
+                other_session = items[other]["row"]["session"]
+                gap = (
+                    abs(int(other_session) - int(session))
+                    if session.isdigit() and other_session.isdigit()
+                    else 0
+                )
+                return gap, other_session
+
+            yield key, min(training[identity], key=distance)
+
+
 def spatial_pairs(by_cond, brain, motion):
     result = []
     for condition, items in by_cond.items():
-        for (left, a), (right, b) in itertools.combinations(sorted(items.items()), 2):
+        for left, right in matched_pairs(items):
+            a, b = items[left], items[right]
             x, y = a["row"], b["row"]
-            if x["participant"] != y["participant"] or x["task"] != y["task"]:
-                continue
             across = x["session"] != y["session"]
-            if across and (x["run"] != y["run"] or x["evaluation_session"] == y["evaluation_session"]):
-                continue
             require(
                 a["ref"].shape == b["ref"].shape and np.allclose(a["affine"], b["affine"], atol=1e-5),
                 "Run-pair QC grids disagree",
@@ -136,7 +165,53 @@ def spatial_pairs(by_cond, brain, motion):
     return result
 
 
-def plot2(delta, contrasts, dest):
+def balanced_summary(delta):
+    sessions = defaultdict(list)
+    for row in delta:
+        if row["heldout"] and not row["all_runs_template"]:
+            # For cross-session pairs the held-out member is written first.
+            visit = row["observation"].split("_ses-", 1)[1].split("_", 1)[0]
+            key = (row["contrast"], row["series"], row["metric"], row["participant"])
+            sessions[key, visit].append(row["difference"])
+    people = defaultdict(list)
+    for (key, _), values in sessions.items():
+        people[key].append((float(np.median(values)), len(values)))
+    rows = []
+    pooled = defaultdict(list)
+
+    def append(key, subject, values, n_sessions, n_obs):
+        contrast, series, metric = key
+        rows.append(
+            dict(
+                contrast=contrast,
+                series=series,
+                metric=metric,
+                participant=subject,
+                participants=len(values) if subject == "pooled" else 1,
+                sessions=n_sessions,
+                observations=n_obs,
+                median=float(np.median(values)),
+                minimum=min(values),
+                maximum=max(values),
+            )
+        )
+
+    for (*group, subject), pairs in sorted(people.items()):
+        values, counts = zip(*pairs)
+        append(group, subject, values, len(values), sum(counts))
+        pooled[tuple(group)].append(rows[-1])
+    for key, subjects in pooled.items():
+        append(
+            key,
+            "pooled",
+            [r["median"] for r in subjects],
+            sum(r["sessions"] for r in subjects),
+            sum(r["observations"] for r in subjects),
+        )
+    return rows
+
+
+def plot2(delta, contrasts, dest, summary=None):
     fig, axes = plt.subplots(2, 2, figsize=(12, 8), layout="constrained")
     colors = plt.get_cmap("tab10")
     definitions = [
@@ -157,6 +232,15 @@ def plot2(delta, contrasts, dest):
                 and d["series"] == series
                 and d["heldout"]
             ]
+            if summary is not None and index != 2:
+                data = [
+                    {"difference": d["median"]}
+                    for d in summary
+                    if d["contrast"] == contrast
+                    and d["metric"] == metric
+                    and d["series"] == series
+                    and d["participant"] != "pooled"
+                ]
             labels.append(f"{contrast}\nn={len(data)}")
             if not data:
                 continue
@@ -186,7 +270,12 @@ def plot2(delta, contrasts, dest):
             )
         ax.set_title(title, fontsize=12)
         ax.spines[["top", "right"]].set_visible(False)
-    fig.suptitle("Paired differences on prespecified held-out runs", fontsize=15)
+    title = (
+        "Participant medians across held-out visits • motion panel shows runs"
+        if summary is not None
+        else "Paired differences on prespecified held-out runs"
+    )
+    fig.suptitle(title, fontsize=15)
     save_figure(fig, dest, ["png", "pdf"])
     plt.close(fig)
 
@@ -255,18 +344,21 @@ def plot1(by_cond, p, motions, brain, boundary, dest, conditions):
     plt.close(fig)
 
 
-def summarize(exp, root=ROOT):
+def summarize(exp, root=None):
     base, c = exp.base, exp.c
-    with acquire(root / ".nosc/report.lock"):
+    root = root or exp.public
+    with acquire(base / "report.lock"):
         states = verified_states(base, exp.jobs, exp.token)
         count = render(root, base, c, states)
-        save(root / ".nosc/current-summary.json", {"token": exp.token})
+        save(base / "current-summary.json", {"token": exp.token})
         return count
 
 
 def render(root, base, c, states):
     rows, motion, by_cond, brains, boundaries = [], {}, defaultdict(dict), {}, {}
     jobs = []
+    cohort = "cohort" in c
+    omitted = {("selection", k): v for k, v in c.get("cohort", {}).get("exclusions", {}).items()}
     for name, v in states.items():
         jobs.append(
             dict(
@@ -274,16 +366,23 @@ def render(root, base, c, states):
                 status=v["status"],
                 wall_seconds=v.get("seconds", ""),
                 max_child_rss_kib=v.get("max_child_rss_kib", ""),
+                mean_child_cores=v.get("mean_child_cores", ""),
+                requested_cpus=v.get("resources", {}).get("cpus", ""),
+                requested_memory_gib=v.get("resources", {}).get("memory_gib", ""),
                 hmc_cache_hits=v.get("product", {}).get("cache_hits", {}).get("hmc", ""),
                 field_cache_hits=v.get("product", {}).get("cache_hits", {}).get("field", ""),
                 recomputed_after_cache_failure=v.get("product", {}).get("cache_recomputed", ""),
                 unavailable_echo2_runs=len(v.get("product", {}).get("echo2_unavailable", {})),
                 verified_file_mib=round(sum(x[0] for x in v.get("files", {}).values()) / 2**20, 1),
+                derivative_gib=v.get("storage", {}).get("derivative_gib", ""),
+                scratch_gib=v.get("storage", {}).get("scratch_gib", ""),
+                unavailable_files=v.get("product", {}).get("unavailable_files", ""),
             )
         )
         if v["status"] != "completed":
             continue
         product = v["product"]
+        omitted.update({(name, k): v for k, v in product.get("omitted", {}).items()})
         if "qc" not in product:
             continue
         folder = Path(product["qc"])
@@ -364,11 +463,38 @@ def render(root, base, c, states):
     atomic(qc / "pairs.tsv", tsv(pairs, PAIR))
     atomic(qc / "contrasts.tsv", tsv(delta, DELTA))
     atomic(qc / "jobs.tsv", tsv(jobs, list(jobs[0])))
+    summary = balanced_summary(delta) if cohort else None
+    if cohort:
+        atomic(
+            qc / "summary.tsv",
+            tsv(
+                summary,
+                [
+                    "contrast",
+                    "series",
+                    "metric",
+                    "participant",
+                    "participants",
+                    "sessions",
+                    "observations",
+                    "median",
+                    "minimum",
+                    "maximum",
+                ],
+            ),
+        )
+        atomic(
+            qc / "omissions.tsv",
+            tsv(
+                [dict(job=job, run=k, reason=v) for (job, k), v in sorted(omitted.items())],
+                ["job", "run", "reason"],
+            ),
+        )
     if delta:
-        plot2(delta, c["contrasts"], root / "figures/figure2")
+        plot2(delta, c["contrasts"], root / "figures/figure2", summary)
     elif (root / "figures/figure2.png").exists():
         # Replace any old-study plot with the current pending state.
-        plot2([], c["contrasts"], root / "figures/figure2")
+        plot2([], c["contrasts"], root / "figures/figure2", summary)
     for p in c["participants"]:
         if p["subject"] in brains:
             plot1(
@@ -384,7 +510,7 @@ def render(root, base, c, states):
         registration_method = (
             "All conditions use FSL FLIRT boundary-based registration to a shared anatomical reference. "
             "Boundary QC uses gray–white contacts in the common T1w tissue segmentation. "
-            "Regional orbitofrontal and ventral temporal QC is deferred because this pilot omits cortical parcellation. "
+            "Regional orbitofrontal and ventral temporal QC is deferred because this workflow omits cortical parcellation. "
         )
     else:
         registration_method = (
@@ -404,13 +530,24 @@ def render(root, base, c, states):
             for p in c["participants"]
         )
         + ". "
-        "The prespecified evaluation session supplies the held-out runs. The workflow verifies both template membership lists "
+        "The prespecified evaluation visits supply the held-out runs. The workflow verifies both template membership lists "
         "and maps each individual run reference to a common 3 mm T1w-aligned grid. Held-out estimates require exclusion of evaluation intensities from fitting. The release checks voxel sizes across all runs when choosing the template resolution. "
         "G contrasts the legacy static workflow with the complete dynamic workflow.",
         "",
         "## Results for the abstract",
         "",
     ]
+    if cohort:
+        text[4] += (
+            " Session holdouts by participant were "
+            + ", ".join(
+                p["subject"] + " (" + ", ".join(sorted(holdouts(p))) + ")" for p in c["participants"]
+            )
+            + ". "
+            "Each held-out reference is compared with the nearest available training visit for the same participant, task and run number. "
+            "Ties use the earlier visit. Held-out session medians are aggregated by participant, then across participants with equal weight. "
+            "Run and pair counts describe repeated observations. See qc/omissions.tsv for exclusions."
+        )
     subjects = {r["participant"] for r in rows}
     sessions = {(r["participant"], r["session"]) for r in rows}
     text.append(
@@ -425,7 +562,11 @@ def render(root, base, c, states):
             "Held-out observations with matched acquisition and motion identities contributed the following estimates. "
             "Positive boundary-rank and correlation differences indicate higher spatial correspondence.",
             "",
-            "|Contrast|Measure|Matched n|Median difference|Range|",
+            (
+                "|Contrast|Measure|Participants|Median difference|Range|"
+                if cohort
+                else "|Contrast|Measure|Matched n|Median difference|Range|"
+            ),
             "|---|---|---:|---:|---|",
         ]
     )
@@ -446,6 +587,15 @@ def render(root, base, c, states):
                 and d["heldout"]
                 and (m != "tsnr" or d["series"] == "echo2")
             ]
+            if cohort:
+                ds = [
+                    r["median"]
+                    for r in summary
+                    if r["participant"] != "pooled"
+                    and r["metric"] == m
+                    and r["contrast"] == comparison
+                    and (m != "tsnr" or r["series"] == "echo2")
+                ]
             stat = f"{np.median(ds):.4g}|{min(ds):.4g} to {max(ds):.4g}" if ds else "pending|—"
             text.append(f"|{comparison}|{m}|{len(ds)}|{stat}|")
     for p in c["participants"]:
@@ -457,7 +607,47 @@ def render(root, base, c, states):
         for d in delta
         if d["contrast"] == "D-A" and d["metric"] == "boundary_rank" and d["heldout"]
     ]
-    if vals:
+    if cohort:
+        text.extend(
+            [
+                "",
+                "## Participant estimates",
+                "",
+                "|Participant|Contrast|Outcome|Visits|Observations|Median|",
+                "|---|---|---|---:|---:|---:|",
+            ]
+        )
+        for row in summary:
+            if row["participant"] == "pooled" or (
+                row["metric"] not in {"boundary_rank", "pearson_cross-session"}
+                and not (row["metric"] == "tsnr" and row["series"] == "echo2")
+            ):
+                continue
+            text.append(
+                f"|{row['participant']}|{row['contrast']}|{row['metric']}|{row['sessions']}|{row['observations']}|{row['median']:.4g}|"
+            )
+        for pair in ("D-A", "E-A", "F-D", "F-E"):
+            estimate = next(
+                (
+                    r
+                    for r in summary
+                    if r["participant"] == "pooled"
+                    and r["contrast"] == pair
+                    and r["metric"] == "boundary_rank"
+                ),
+                None,
+            )
+            if estimate:
+                text.extend(
+                    [
+                        "",
+                        f"For {pair}, the median participant difference in gray–white boundary rank was "
+                        f"{estimate['median']:+.3f} across {estimate['participants']} participant(s), "
+                        f"{estimate['sessions']} held-out visits and {estimate['observations']} paired runs "
+                        f"(participant range {estimate['minimum']:+.3f} to {estimate['maximum']:+.3f}).",
+                    ]
+                )
+    elif vals:
         text.extend(
             [
                 "",
@@ -474,11 +664,11 @@ def render(root, base, c, states):
             ", ".join(f"{k} {v}" for k, v in sorted(Counter(x["status"] for x in jobs).items())) + ".",
             "Per-job states, matched observations, mask coverage, FD and temporal results are in the accompanying TSV files. "
             "Missing echoes or mismatched motion/frame identities do not enter those paired estimates. "
-            "The pilot is descriptive. Interpolation, averaging, physiology and task signal can influence the outcomes. "
+            "These summaries are descriptive. Interpolation, averaging, physiology and task signal can influence the outcomes. "
             "Transform displacement quantifies disagreement in millimetres. Ground-truth accuracy and population effects remain open.",
             "",
             "Figure 1 shows private brain-masked axial sections of the lowest- and highest-motion held-out runs, "
-            "with common scaling by run and anatomical contours. Figure 2 shows paired held-out observations, "
+            "with common scaling by run and anatomical contours. Figure 2 shows paired held-out estimates, "
             "median bars and matched counts. The third panel uses invariant mean FD. Echo 2 contributes the temporal panel.",
         ]
     )

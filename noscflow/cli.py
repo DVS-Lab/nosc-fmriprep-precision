@@ -8,13 +8,26 @@ import signal
 import subprocess
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .config import ROOT, checksum, execution_token, read, require, runs, save, timestamp, validate
+from .config import (
+    ROOT,
+    checksum,
+    execution_token,
+    holdouts,
+    read,
+    require,
+    runs,
+    save,
+    timestamp,
+    validate,
+)
 from .engine import acquire, active, schedule, selected_jobs, verified_states
 from .platform import fmriprep_args
 from .report import summarize
 from .run import Experiment
+from .resources import Governor, LIMITS, limits, validate_limits
 
 PUBLIC = (
     "manifests/inventory.tsv",
@@ -28,6 +41,8 @@ PUBLIC = (
     "qc/pairs.tsv",
     "qc/contrasts.tsv",
     "qc/jobs.tsv",
+    "qc/summary.tsv",
+    "qc/omissions.tsv",
     "qc/report.md",
     "figures/figure2.png",
     "figures/figure2.pdf",
@@ -41,7 +56,7 @@ def plan(exp):
     )
     for p in c["participants"]:
         print(
-            f"sub-{p['subject']}: {len(runs(p))} runs; T1w sessions {p['anatomical_sessions']}; held out {p['holdout_session']}"
+            f"sub-{p['subject']}: {len(runs(p))} runs; T1w sessions {p['anatomical_sessions']}; held out {sorted(holdouts(p))}"
         )
     print("ID   coregistration   MEDIC reference")
     for k in c["conditions"]:
@@ -51,6 +66,7 @@ def plan(exp):
         print(f"  {j.name:22} needs {', '.join(j.deps) or 'pinned inventory'}")
     print("Configured per-job ceilings", c["resources"])
     print("Shared anatomy and registration", exp.registration)
+    print("Result directory", exp.public)
     for cond in c["conditions"]:
         for level in ("minimal", "full"):
             if level == "minimal" or cond["id"] in c["full"]:
@@ -58,7 +74,19 @@ def plan(exp):
                     shlex.join(
                         [
                             "fmriprep",
-                            *fmriprep_args(c, c["participants"][0]["subject"], level, cond, True),
+                            *fmriprep_args(
+                                {
+                                    **c,
+                                    "resources": {
+                                        **c["resources"],
+                                        **c["resources"].get("stages", {}).get(level, {}),
+                                    },
+                                },
+                                c["participants"][0]["subject"],
+                                level,
+                                cond,
+                                True,
+                            ),
                         ]
                     )
                 )
@@ -75,11 +103,64 @@ def show_status(exp):
         detail = s.get("error") or (", ".join(s["blocked_by"]) if "blocked_by" in s else "")
         if status in {"running", "failed", "interrupted"}:
             detail += "  " + s.get("log", "")
+        if status == "completed" and "cohort" in exp.c:
+            product = s.get("product", {})
+            if "verified_images" in product:
+                detail = (
+                    f"{product['verified_images']} images verified, "
+                    f"{product['unavailable_files']} files unavailable, "
+                    f"{len(product['omitted'])} unplanned run omissions"
+                )
+            elif "cache_hits" in product:
+                detail = f"verified reuse {product['cache_hits']}"
+            elif product.get("omitted"):
+                detail = f"{len(product['omitted'])} omissions, see qc/omissions.tsv"
         print(f"{name:24} {status:12} {detail}")
     print(" | ".join(f"{k} {n}" for k, n in sorted(count.items())))
     launch = exp.base / "launch.json"
     if launch.is_file():
         print("Supervisor log", read(launch)["log"])
+    if "cohort" in exp.c:
+        print("Results", exp.public)
+        show_utilization(exp)
+
+
+def show_utilization(exp):
+    print("Admission limits", limits(exp.base, exp.c["resources"]))
+    path = exp.base / "utilization.json"
+    if path.is_file():
+        s = read(path)
+        print(
+            f"Sample {s['at']}  host CPU {s['cpu_percent']}%  cohort {s['cohort_cores']} cores  "
+            f"available {s['available_gib']} GiB RAM  load {s['load']}"
+        )
+        print("Active", s["active_count"], " ".join(s["active"]), "waiting", s["waiting"])
+        print(
+            "Pilot active",
+            s["pilot_active"],
+            "pilot cores",
+            s.get("pilot_cores"),
+            "remaining capacity",
+            s["remaining"],
+        )
+        print(
+            "Storage GiB",
+            s["storage_gib"],
+            "free project/scratch GiB",
+            s["project_free_gib"],
+            s["scratch_free_gib"],
+        )
+        print("Storage estimates calibrated for", s["calibrated_stages"])
+        if s.get("stage_observations"):
+            print("Completed jobs by stage", s["stage_observations"])
+        from .scratch import history
+
+        count, total = history(exp.base)
+        print(
+            f"Cleared verified scratch for {count} attempts ({total:.2f} GiB allocated before removal)"
+        )
+    else:
+        print("Waiting for the first scheduler sample")
 
 
 def launch(exp, cfg, only):
@@ -226,12 +307,16 @@ def main(argv=None):
         "command",
         choices=[
             "dry-run",
+            "audit",
             "preflight",
             "run",
             "launch",
             "resume",
             "switch-pilot",
             "status",
+            "utilization",
+            "scratch",
+            "tune",
             "log",
             "summarize",
             "review",
@@ -243,16 +328,43 @@ def main(argv=None):
         "--only", help="Resume one condition or a fully qualified job and its prerequisites"
     )
     parser.add_argument("--job", help="Print the private log path of a specific job")
+    for key in LIMITS:
+        parser.add_argument("--" + key.replace("_", "-"), type=int)
     args = parser.parse_args(argv)
     c = validate(read(args.config))
     exp = Experiment(c)
+    updates = {key: getattr(args, key) for key in LIMITS if getattr(args, key) is not None}
+    require(not updates or args.command == "tune", "Use tune for admission limits")
+    if args.command in {"utilization", "tune"}:
+        require("cohort" in c, "Use ./nosc cohort for adaptive resource control")
+        if args.command == "tune":
+            require(updates, "Set --jobs, --max-cpus or --max-memory-gib")
+            with acquire(exp.base / "limits.lock"):
+                settings = {**limits(exp.base, c["resources"]), **updates}
+                validate_limits(settings, c["resources"])
+                save(exp.base / "limits.json", settings)
+        show_utilization(exp)
+        return 0
     if args.command == "dry-run":
         plan(exp)
+        return 0
+    if args.command == "audit":
+        from .cohort import audit_headers
+        from .dataset import catalog
+
+        require("cohort" in c, "Use ./nosc cohort audit")
+        audit = exp.base / "audits" / timestamp()
+        audit_headers(c, catalog(audit, c["dataset"]), audit)
         return 0
     soft = exp.base / "software.json"
     if soft.is_file():
         exp.token = execution_token(exp.sig, read(soft))
-    if args.command == "status":
+    if args.command == "scratch":
+        from .scratch import preview
+
+        require("cohort" in c and exp.token, "Run cohort preflight first")
+        preview(exp)
+    elif args.command == "status":
         show_status(exp)
     elif args.command == "log":
         if args.job:
@@ -265,6 +377,7 @@ def main(argv=None):
     elif args.command in {"launch", "resume"}:
         launch(exp, args.config.resolve(), args.only)
     elif args.command == "switch-pilot":
+        require("cohort" not in c, "Use cohort launch from the cohort checkout")
         require(not args.only, "switch-pilot starts the complete configured pilot")
         switch_pilot(exp, args.config.resolve())
     elif args.command in {"preflight", "run"}:
@@ -286,36 +399,57 @@ def main(argv=None):
                                 file=sys.stderr,
                             )
 
-                ok = schedule(exp.base, jobs, exp.token, exp, c["resources"], refresh)
+                governor = Governor(exp) if "cohort" in c else None
+                # Keep one incremental report in progress and at most one queued.
+                # Rendering a large cohort must not stall admission or telemetry.
+                with ThreadPoolExecutor(max_workers=1) as reports:
+                    latest = None
+
+                    def request_refresh():
+                        nonlocal latest
+                        if latest is None or latest.done() or latest.running():
+                            latest = reports.submit(refresh)
+
+                    ok = schedule(
+                        exp.base,
+                        jobs,
+                        exp.token,
+                        exp,
+                        c["resources"],
+                        request_refresh if governor else refresh,
+                        governor=governor,
+                    )
                 summarize(exp)
                 return 0 if ok else 1
     elif args.command == "summarize":
         require(soft.is_file(), "Run Linux2 preflight first")
         n = summarize(exp)
-        print(f"Wrote qc/report.md with {n} matched estimates. Private Figure 1 is under {exp.base}.")
+        print(
+            f"Wrote {exp.public}/qc/report.md with {n} matched estimates. Private Figure 1 is under {exp.base}."
+        )
     else:
         require(
-            soft.is_file() and (ROOT / "qc/report.md").is_file(),
+            soft.is_file() and (exp.public / "qc/report.md").is_file(),
             "Generate the Linux2 summary before staging",
         )
-        with acquire(ROOT / ".nosc/report.lock"):
-            receipt = ROOT / ".nosc/current-summary.json"
+        with acquire(exp.base / "report.lock"):
+            receipt = exp.base / "current-summary.json"
             require(
                 receipt.is_file()
                 and read(receipt)["token"] == exp.token
-                and execution_token(exp.sig, read(ROOT / "manifests/software.json")) == exp.token
-                and read(ROOT / "manifests/software.json")["analysis_signature"] == exp.sig,
+                and execution_token(exp.sig, read(exp.public / "manifests/software.json")) == exp.token
+                and read(exp.public / "manifests/software.json")["analysis_signature"] == exp.sig,
                 "The public summary and provenance must belong to this configuration. Run its preflight and summarize.",
             )
             candidates = []
             for rel in PUBLIC:
-                path = ROOT / rel
+                path = exp.public / rel
                 if path.is_file():
                     require(
                         not path.is_symlink() and path.stat().st_size < 5 * 1024**2,
                         "Unexpected public file type/size: " + rel,
                     )
-                    candidates.append(rel)
+                    candidates.append(str(path.relative_to(ROOT)))
             review = exp.base / "review.json"
             digests = {f: checksum(ROOT / f) for f in candidates}
             if args.command == "review":
@@ -335,7 +469,7 @@ def main(argv=None):
                     set(filter(None, staged)) <= set(candidates),
                     "Unrelated changes already staged; commit them separately",
                 )
-                subprocess.run(["git", "add", "--", *candidates], cwd=ROOT, check=True)
+                subprocess.run(["git", "add", "--force", "--", *candidates], cwd=ROOT, check=True)
                 print("Staged the reviewed compact files. Inspect git diff --cached before committing.")
     return 0
 

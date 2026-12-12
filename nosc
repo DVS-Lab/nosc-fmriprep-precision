@@ -18,4 +18,8 @@ export PYTHONUNBUFFERED=1
 export MPLBACKEND=Agg
 export MPLCONFIGDIR="$PWD/.nosc/mpl"
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+if [[ ${1:-} == cohort ]]; then
+    shift
+    exec "$py" -m noscflow.cli "$@" --config config/cohort.json
+fi
 exec "$py" -m noscflow.cli "$@"

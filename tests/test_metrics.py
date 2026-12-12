@@ -212,3 +212,53 @@ class MetricTests(unittest.TestCase):
         render(self.tmp, self.tmp, c, {"103.smoke": {"status": "pending"}})
         self.assertIn("Paired estimates are pending", (self.tmp / "qc/report.md").read_text())
         self.assertFalse((self.tmp / "figures/figure2.png").exists())
+
+    def test_partial_cohort_figures_and_bad_run(self):
+        cfg = read(ROOT / "config/cohort.json")
+        states = {}
+        mat = affine_file(self.tmp / "coreg.txt", [np.eye(4)])
+        mfile = affine_file(self.tmp / "motion.txt", np.tile(np.eye(4), (4, 1, 1)))
+        data = np.where(self.brain, (self.seg == 2) * 20 + 100, 0).astype("float32")
+        im = self.tmp / "ref.nii.gz"
+        nib.save(nib.Nifti1Image(data, self.aff), im)
+        product = dict(
+            ref=str(im),
+            mask=self.products["mask"],
+            hmc_ref=str(im),
+            motion=str(mfile),
+            chain=[str(mat)],
+            n_frames=4,
+        )
+        for person in cfg["participants"][:2]:
+            sub = person["subject"]
+            states[sub + ".anatomy"] = {"status": "completed", "product": {"anatomy": self.products}}
+            for condition in ("A", "D"):
+                label = sub + ".spatial-" + condition
+                folder = self.tmp / label
+                products = {
+                    f"sub-{sub}_ses-{visit}_task-mid_run-1": product
+                    for visit in ("01", "02", "07", "11")
+                }
+                products[f"sub-{sub}_ses-02_task-mid_run-2"] = {**product, "n_frames": 7}
+                qc_stage(
+                    dict(condition=condition, level="minimal", runs=products),
+                    self.products,
+                    person,
+                    folder,
+                )
+                packet = read(folder / "metrics.json")
+                self.assertEqual(len(packet["omitted"]), 1)
+                states[label] = {
+                    "status": "completed",
+                    "product": {"qc": str(folder), "omitted": packet["omitted"]},
+                }
+        self.assertGreater(render(self.tmp, self.tmp / "private", cfg, states), 0)
+        for sub in ("103", "104"):
+            self.assertTrue((self.tmp / f"private/figure1-sub-{sub}.png").is_file())
+        self.assertTrue((self.tmp / "figures/figure2.pdf").is_file())
+        self.assertIn(
+            "across 2 participant(s), 6 held-out visits and 6 paired runs",
+            (self.tmp / "qc/report.md").read_text(),
+        )
+        self.assertIn("pooled\t2\t6\t6", (self.tmp / "qc/summary.tsv").read_text())
+        self.assertEqual(len((self.tmp / "qc/omissions.tsv").read_text().splitlines()), 7)

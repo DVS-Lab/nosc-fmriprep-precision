@@ -93,9 +93,19 @@ def runs(person):
     ]
 
 
+def holdouts(person):
+    if "holdout_sessions" in person:
+        return frozenset(person["holdout_sessions"])
+    return frozenset([person["holdout_session"]])
+
+
+def public_root(c, sig):
+    return ROOT / "results" / ("cohort-" + sig) if "cohort" in c else ROOT
+
+
 def validate(c):
     require(
-        set(c) - {"registration"}
+        set(c) - {"registration", "cohort"}
         == {
             "name",
             "dataset",
@@ -128,10 +138,26 @@ def validate(c):
         isinstance(c["sbref"], bool) and type(c["random_seed"]) is int and c["random_seed"] > 0,
         "Invalid SBRef policy or seed",
     )
+    cohort = "cohort" in c
+    if cohort:
+        protocol = c["cohort"]
+        require(
+            set(protocol) == {"exclusions", "pilot_root", "clear_verified_scratch"}
+            and type(protocol["clear_verified_scratch"]) is bool
+            and Path(protocol["pilot_root"]).is_absolute()
+            and all(isinstance(v, str) and v.strip() for v in protocol["exclusions"].values()),
+            "Specify a pilot checkout and run-level exclusion reasons",
+        )
     subjects = []
     for p in c["participants"]:
         require(
-            set(p) == {"subject", "anatomical_sessions", "functional", "holdout_session"}
+            set(p)
+            == {
+                "subject",
+                "anatomical_sessions",
+                "functional",
+                "holdout_sessions" if cohort else "holdout_session",
+            }
             and label(p["subject"]),
             "Invalid participant settings",
         )
@@ -152,10 +178,13 @@ def validate(c):
                 "Invalid functional selection",
             )
         items = runs(p)
+        held = holdouts(p)
         require(
-            p["holdout_session"] in {v.ses for v in items}
-            and sum(v.ses != p["holdout_session"] for v in items) >= 2,
-            "Select a held-out session and at least two training runs",
+            held
+            and held <= {v.ses for v in items}
+            and sum(v.ses not in held for v in items) >= 2
+            and (not cohort or len(held) == len(p["holdout_sessions"]) >= 2),
+            "Select distinct held-out sessions and at least two training runs",
         )
         require(items and len(set(items)) == len(items), "Empty selection or duplicate run")
     require(subjects and len(set(subjects)) == len(subjects), "Empty or duplicate participant list")
@@ -204,8 +233,9 @@ def validate(c):
             "Host paths must be absolute and bind-compatible",
         )
     r = c["resources"]
+    extra = {"stages", "max_cpus", "max_memory_gib", "downloads"} if cohort else set()
     require(
-        set(r)
+        set(r) - extra
         == {
             "jobs",
             "cpus",
@@ -216,17 +246,40 @@ def validate(c):
             "free_disk_gib",
             "poll_seconds",
         }
-        and all(type(n) is int and n > 0 for n in r.values())
+        and extra <= set(r)
+        and all(type(n) is int and n > 0 for k, n in r.items() if k != "stages")
         and r["omp"] <= r["cpus"],
         "Invalid positive resource limits or OMP > CPUs",
     )
+    if cohort:
+        require(
+            set(r["stages"])
+            == {"t1", "data", "anatomy", "smoke", "minimal", "full", "static", "spatial", "temporal"}
+            and all(
+                set(stage) == {"cpus", "omp", "memory_gib"}
+                and all(type(n) is int and n > 0 for n in stage.values())
+                and stage["omp"] <= stage["cpus"] <= r["max_cpus"]
+                and stage["memory_gib"] <= r["max_memory_gib"]
+                for stage in r["stages"].values()
+            )
+            and 1 <= r["downloads"] <= 16
+            and r["jobs"] <= 32,
+            "Invalid cohort stage costs or concurrency limits",
+        )
     return c
 
 
 def signature(c):
     # Identity includes all scientific settings and implementation, independent of scheduling.
     scientific = {k: v for k, v in c.items() if k not in {"paths", "resources"}}
-    scientific["processing_threads"] = [c["resources"]["cpus"], c["resources"]["omp"]]
+    if "cohort" in c:
+        scientific["cohort"] = {"exclusions": c["cohort"]["exclusions"]}
+        scientific["processing_threads"] = {
+            key: v["omp"] for key, v in c["resources"]["stages"].items()
+        }
+        scientific["selection"] = checksum(ROOT / "manifests/cohort-runs.tsv")
+    else:
+        scientific["processing_threads"] = [c["resources"]["cpus"], c["resources"]["omp"]]
     h = hashlib.sha256(json.dumps(scientific, sort_keys=True).encode())
     for path in sorted((ROOT / "noscflow").glob("*.py")):
         h.update(path.name.encode() + path.read_bytes())

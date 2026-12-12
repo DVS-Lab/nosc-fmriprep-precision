@@ -1,12 +1,51 @@
-# Night Owls fMRIPrep precision pilot
+# Night Owls fMRIPrep precision experiment
 
-This experiment compares four ways to build a distortion-corrected BOLD registration reference and two registration targets in fMRIPrep 26.0.0rc1. A seventh condition reproduces the lab's static first-field workflow. A single Linux2 launch acquires the frozen subset, builds the common anatomy, runs a one-run dynamic smoke test and produces spatial and temporal QC as comparisons finish. [Protocol and QC definitions](docs/methods.md)
+This experiment compares four ways to build a distortion-corrected BOLD registration reference and two registration targets in fMRIPrep 26.0.0rc1. A seventh condition reproduces the lab's static first-field workflow. Both presets use volumetric FSL BBR with `--fs-no-reconall`. [Protocol and QC definitions](docs/methods.md) · [Cohort design, resources and recovery](docs/cohort.md)
+
+The [full cohort](config/cohort.json) acquires all 203 four-echo functional runs and 44 T1w images from [ds006707 v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3). The matched A–G analysis retains 201 runs across all four participants and all 45 functional visits. The [frozen run table](manifests/cohort-runs.tsv) records the two exceptions and the 56 held-out runs. No comparative outcomes informed the selection.
+
+## Launch the cohort alongside the pilot
+
+Leave the original pilot checkout and its supervisor alone. On Linux2, create a sibling checkout **once**. This block stops if the new directory already exists. The detached supervisor checks the image and frozen catalog, then starts acquisition and processing. Extra capacity is shared with the active pilot.
+
+```bash
+(
+  set -eu
+  cd /ZPOOL/data/projects
+  project=nosc-fmriprep-precision-cohort
+  test ! -e "$project"
+  git clone --branch main https://github.com/DVS-Lab/nosc-fmriprep-precision.git "$project"
+  cd "$project"
+  ./code/setup-linux2
+  ./nosc cohort dry-run > .nosc/cohort-plan.txt
+  ./nosc cohort launch
+  tail -n 20 "$(./nosc cohort log)"
+)
+```
+
+Use the new directory for every cohort command. The monitor reports actual host CPU, cohort cores, available memory, active stages, reasons for waiting, and allocated storage. Admission is capped at 10 jobs, 104 CPUs and 140 GiB with separate host reserves. The scheduler samples every 15 seconds or on completion. A single registration may use four threads.
+
+```bash
+cd /ZPOOL/data/projects/nosc-fmriprep-precision-cohort
+./nosc cohort status | grep -v ' pending '
+./nosc cohort utilization
+./nosc cohort scratch
+tail -n 40 -F "$(./nosc cohort log)"
+```
+
+`Ctrl-C` stops the log viewer. For live samples use `watch -n 15 ./nosc cohort utilization`. For a stage log use `tail -n 40 "$(./nosc cohort log --job 103.smoke)"`. To reduce concurrency for competing workloads, run `./nosc cohort tune --jobs 8 --max-cpus 96 --max-memory-gib 128`. Restore the initial limits with `./nosc cohort tune --jobs 10 --max-cpus 104 --max-memory-gib 140`. Changes affect subsequent admissions and persist across restarts. Once idle, `./nosc cohort resume` checks receipts and restarts outstanding work. `./nosc cohort resume --only 104.spatial-E` targets a stage and its prerequisites.
+
+`./nosc cohort status` prints the results directory under `results/cohort-<signature>/`. Review `qc/report.md`, `qc/summary.tsv`, `qc/omissions.tsv` and `qc/jobs.tsv` there as results arrive. `./nosc cohort summarize` rebuilds the report when needed. `./nosc cohort review` lists the proposed compact snapshot. After inspecting it, `./nosc cohort stage-results` checks its digests and stages only the listed files. Private overlays stay outside Git.
+
+**The cohort automatically clears verified scratch.** A successful minimal job waits for spatial QC, and a successful full job waits for temporal QC. The runner checks its own generation and downstream receipts and archives diagnostic logs before clearing intermediates. It leaves the pilot, active or failed attempts, project `work/`, sources, BIDS views, derivatives and QC intact. `./nosc cohort scratch` is a read-only inspection. See the [cleanup rules and space estimates](docs/cohort.md#automatic-scratch-cleanup).
+
+## Eight-run regression pilot
 
 The checked-in selection contains participant 103, two T1w scans and eight four-echo task runs, split evenly between MID and Shared Reward. Session 01 contributes to the shared BOLD template. Session 02 supplies the intensity-held-out runs. The selected inputs total 8.03 GiB. The pinned inventory has four participants, 47 acquired sessions, 45 sessions with BOLD and 203 runs. [Selection](manifests/selection.tsv) · [Session inventory](manifests/sessions.tsv) · [Snapshot](manifests/snapshot.json) · [OpenNeuro v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3)
 
-## Start on Linux2
+### Start a fresh pilot on Linux2
 
-Paste the block in a Bash-compatible shell. It checks the existing checkout's origin and branch before a fast-forward update, reuses the shared Python if its QC libraries are available, and starts the supervisor in a detached session. The terminal can close after the launch prints its PID and log path.
+Use the following block only for a fresh or idle pilot checkout. Updating code changes the analysis signature. Keep an active pilot at its current revision during cohort launch. The setup checks the checkout's origin and branch, reuses the shared Python if its QC libraries are available, and starts the supervisor in a detached session.
 
 ```bash
 (
@@ -48,7 +87,7 @@ The setup script can install the four host QC libraries into a project virtual e
 
 The preset in [config/pilot.json](config/pilot.json) lists the candidate lab data and anatomy roots. To change paths, resource budgets or an explicit future selection, copy the preset to `config/local-linux2.json`, edit that copy, and append `--config config/local-linux2.json` to **each** `./nosc` command. An alternate selection produces its own state and receipts. Rerun `preflight` and `summarize` for the intended configuration before reviewing public outputs.
 
-## Check progress and recover
+### Monitor and recover the pilot
 
 For the OHBM pilot, the shared volumetric anatomy and all A–G configurations use `--fs-no-reconall`. Functional registration uses `mri_coreg` initialization and FSL FLIRT BBR. `mri_robust_template` can still appear while the two T1w scans are aligned. Each functional stage checks that the anatomical transform records FLIRT. The preset can schedule up to 96 CPUs across independent jobs, subject to load, memory and cgroup limits. Shared anatomy, the one-run smoke test and baseline A precede the parallel reference comparisons.
 
@@ -79,7 +118,7 @@ After an interruption or a corrected prerequisite, use the following command fro
 
 To retry only F and its required prerequisites, use `./nosc resume --only F` when the runner is idle. To target one stage, use its full name, for example `./nosc resume --only 103.spatial-E`. A runner lock protects concurrent launches. A failed attempt retains its log, original output and scratch tree. A new attempt uses a fresh directory. `./nosc run` runs the same graph in the foreground when interactive diagnosis is useful.
 
-## Review results
+### Review pilot results
 
 The supervisor refreshes the tables and figures after completed stages. A manual refresh evaluates the current generation. The report shows validated counts, available paired estimates, pending results and per-condition coverage.
 

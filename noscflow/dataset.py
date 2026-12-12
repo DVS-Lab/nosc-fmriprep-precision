@@ -269,6 +269,7 @@ def validate_sidecars(r, metadata):
 
 
 def stage_view(src, dest, records, p, selected_runs, holdout):
+    held = {holdout} if isinstance(holdout, str) else set(holdout)
     selected_runs = list(selected_runs)
     by_stem = {r.prefix: r for r in selected_runs}
     allowed_tasks = {r.task for r in selected_runs}
@@ -316,7 +317,7 @@ def stage_view(src, dest, records, p, selected_runs, holdout):
         for rel in sorted(images):
             row = dict(old.get(rel, {"filename": rel}))
             row["boldref_template"] = (
-                "include" if session.name != "ses-" + holdout and "_part-mag_bold." in rel else "n/a"
+                "include" if session.name[4:] not in held and "_part-mag_bold." in rel else "n/a"
             )
             rows.append(row)
         fields = ["filename", *sorted({k for row in rows for k in row} - {"filename"})]

@@ -195,7 +195,15 @@ def invoke(argv, logfile, lock_fd=None, capture=None):
         cmd = list(map(str, argv))
         measure = Path("/usr/bin/time").is_file() and platform.system() == "Linux"
         if measure:
-            cmd = ["/usr/bin/time", "-a", "-o", str(logfile.with_suffix(".usage")), "-f", "%e %M", *cmd]
+            cmd = [
+                "/usr/bin/time",
+                "-a",
+                "-o",
+                str(logfile.with_suffix(".usage")),
+                "-f",
+                "%e %M %U %S",
+                *cmd,
+            ]
         try:
             if capture:
                 with capture.open("w") as out:
@@ -262,10 +270,13 @@ def host_check(c, private, raw_gib):
         raw_gib * (3 + len(c["conditions"]) + len(c["full"])),
         raw_gib * 2 * (1 + len(c["conditions"]) + len(c["full"])),
     ]
+    if "cohort" in c:
+        # The stage-specific forecast is calculated with observed pilot measurements.
+        estimates = [raw_gib, 0]
     for device in {x.stat().st_dev for x in roots}:
         parts = [(b, e) for b, e in zip(roots, estimates) if b.stat().st_dev == device]
         print(
-            f"Storage estimate {sum(e for _,e in parts):.1f} GiB plus {r['free_disk_gib']} GiB reserve on {parts[0][0]}"
+            f"Initial storage estimate {sum(e for _,e in parts):.1f} GiB plus {r['free_disk_gib']} GiB reserve on {parts[0][0]}"
         )
         require(
             disks[str(parts[0][0])] > r["free_disk_gib"],
@@ -308,12 +319,9 @@ def host_check(c, private, raw_gib):
         host_nibabel=nibabel.__version__,
         host_matplotlib=matplotlib.__version__,
     )
-    print(
-        "Active workloads and resources",
-        json.dumps(snap),
-        "available heavy-job slots",
-        slots(r, snap, 0),
-    )
+    print("Active workloads and resources", json.dumps(snap))
+    if "cohort" not in c:
+        print("available heavy-job slots", slots(r, snap, 0))
     print(
         "Free GiB",
         disks,

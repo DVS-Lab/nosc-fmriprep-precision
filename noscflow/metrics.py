@@ -193,15 +193,16 @@ def temporal(path, grid, pull, brain, roi, keep, fd):
 
 
 def qc_stage(rec, anat, p, dest):
-    from .config import save
+    from .config import holdouts, save
 
     grid, brain, boundary, roi = anatomy_grid(anat)
     dest.mkdir(parents=True, exist_ok=True)
-    rows, motions = [], []
-    for key, products in rec["runs"].items():
+    rows, motions, omitted, errors = [], [], {}, {}
+
+    def measure(key, products):
         e = entities(Path(key + "_bold"))
         membership = rec.get("template_membership", "run-level")
-        evaluation_session = e["ses"] == p["holdout_session"]
+        evaluation_session = e["ses"] in holdouts(p)
         info = dict(
             participant=e["sub"],
             session=e["ses"],
@@ -239,12 +240,27 @@ def qc_stage(rec, anat, p, dest):
             keep = keep_frames(products["confounds"], len(fd))
             for name, space in [("echo2", pull), ("combined", None)]:
                 if products.get(name):
-                    rows.append(
-                        {
-                            **info,
-                            "series": name,
-                            **temporal(products[name], grid, space, brain, roi, keep, fd),
-                        }
-                    )
-    save(dest / "metrics.json", {"rows": rows, "motion": motions})
-    return [dest / "metrics.json", *sorted(dest.glob("*.npz"))]
+                    try:
+                        stats = temporal(products[name], grid, space, brain, roi, keep, fd)
+                    except (ValueError, OSError, nib.filebasedimages.ImageFileError) as exc:
+                        if "holdout_sessions" not in p:
+                            raise
+                        errors.setdefault(key, {})[name] = str(exc)
+                        omitted[key] = "QC failed for " + ", ".join(errors[key])
+                        continue
+                    rows.append({**info, "series": name, **stats})
+                elif name == "echo2":
+                    omitted[key] = "echo 2 unavailable or failed verification"
+
+    for key, products in rec["runs"].items():
+        try:
+            measure(key, products)
+        except (ValueError, OSError, nib.filebasedimages.ImageFileError) as exc:
+            if "holdout_sessions" not in p:
+                raise
+            errors[key] = {"run": str(exc)}
+            omitted[key] = "run QC failed, see private qc-errors.json"
+    save(dest / "qc-errors.json", errors)
+    require(rows, f"No valid QC rows. Inspect {dest}/qc-errors.json")
+    save(dest / "metrics.json", {"rows": rows, "motion": motions, "omitted": omitted})
+    return [dest / "metrics.json", dest / "qc-errors.json", *sorted(dest.glob("*.npz"))]

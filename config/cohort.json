@@ -1,0 +1,358 @@
+{
+  "name": "night-owls-full-cohort",
+  "dataset": {
+    "accession": "ds006707",
+    "tag": "1.1.3",
+    "commit": "074006f84c14043d9065d03bca6a665e701e483b"
+  },
+  "participants": [
+    {
+      "subject": "103",
+      "anatomical_sessions": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07",
+        "08",
+        "09",
+        "10",
+        "11",
+        "12"
+      ],
+      "holdout_sessions": [
+        "02",
+        "07",
+        "11"
+      ],
+      "functional": [
+        {"session": "01", "task": "mid", "runs": [1, 2]},
+        {"session": "01", "task": "rest", "runs": [1]},
+        {"session": "01", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "02", "task": "mid", "runs": [1, 2]},
+        {"session": "02", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "03", "task": "mid", "runs": [1, 2]},
+        {"session": "03", "task": "rest", "runs": [1]},
+        {"session": "03", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "04", "task": "mid", "runs": [1, 2]},
+        {"session": "04", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "05", "task": "mid", "runs": [1, 2]},
+        {"session": "05", "task": "rest", "runs": [1]},
+        {"session": "05", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "06", "task": "mid", "runs": [1, 2]},
+        {"session": "06", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "07", "task": "mid", "runs": [1, 2]},
+        {"session": "07", "task": "rest", "runs": [1]},
+        {"session": "07", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "08", "task": "mid", "runs": [1, 2]},
+        {"session": "08", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "09", "task": "mid", "runs": [1, 2]},
+        {"session": "09", "task": "rest", "runs": [1]},
+        {"session": "09", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "10", "task": "mid", "runs": [1, 2]},
+        {"session": "10", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "11", "task": "mid", "runs": [1, 2]},
+        {"session": "11", "task": "rest", "runs": [1]},
+        {"session": "11", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "12", "task": "mid", "runs": [1, 2]},
+        {"session": "12", "task": "sharedreward", "runs": [1, 2]}
+      ]
+    },
+    {
+      "subject": "104",
+      "anatomical_sessions": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "06",
+        "07",
+        "08",
+        "09",
+        "10",
+        "11",
+        "12"
+      ],
+      "holdout_sessions": [
+        "02",
+        "07",
+        "11"
+      ],
+      "functional": [
+        {"session": "01", "task": "mid", "runs": [1, 2]},
+        {"session": "01", "task": "rest", "runs": [1]},
+        {"session": "01", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "02", "task": "mid", "runs": [1, 2]},
+        {"session": "02", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "03", "task": "mid", "runs": [1, 2]},
+        {"session": "03", "task": "rest", "runs": [1]},
+        {"session": "03", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "04", "task": "mid", "runs": [1, 2]},
+        {"session": "04", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "05", "task": "mid", "runs": [1, 2]},
+        {"session": "05", "task": "rest", "runs": [1]},
+        {"session": "05", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "06", "task": "mid", "runs": [1, 2]},
+        {"session": "06", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "07", "task": "mid", "runs": [1, 2]},
+        {"session": "07", "task": "rest", "runs": [1]},
+        {"session": "07", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "08", "task": "mid", "runs": [1, 2]},
+        {"session": "08", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "09", "task": "mid", "runs": [1, 2]},
+        {"session": "09", "task": "rest", "runs": [1]},
+        {"session": "09", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "10", "task": "mid", "runs": [1, 2]},
+        {"session": "10", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "11", "task": "mid", "runs": [1, 2]},
+        {"session": "11", "task": "rest", "runs": [1]},
+        {"session": "11", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "12", "task": "mid", "runs": [1, 2]},
+        {"session": "12", "task": "sharedreward", "runs": [1, 2]}
+      ]
+    },
+    {
+      "subject": "105",
+      "anatomical_sessions": [
+        "01",
+        "02",
+        "03",
+        "04",
+        "05",
+        "06",
+        "07",
+        "08",
+        "09",
+        "10",
+        "11",
+        "12"
+      ],
+      "holdout_sessions": [
+        "02",
+        "07",
+        "11"
+      ],
+      "functional": [
+        {"session": "01", "task": "mid", "runs": [1, 2]},
+        {"session": "01", "task": "rest", "runs": [1]},
+        {"session": "01", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "02", "task": "mid", "runs": [1, 2]},
+        {"session": "02", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "03", "task": "mid", "runs": [1, 2]},
+        {"session": "03", "task": "rest", "runs": [1]},
+        {"session": "03", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "04", "task": "mid", "runs": [1, 2]},
+        {"session": "04", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "05", "task": "mid", "runs": [1, 2]},
+        {"session": "05", "task": "rest", "runs": [1]},
+        {"session": "05", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "06", "task": "mid", "runs": [1, 2]},
+        {"session": "06", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "07", "task": "mid", "runs": [1, 2]},
+        {"session": "07", "task": "rest", "runs": [1]},
+        {"session": "07", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "08", "task": "mid", "runs": [1, 2]},
+        {"session": "08", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "09", "task": "mid", "runs": [1, 2]},
+        {"session": "09", "task": "rest", "runs": [1]},
+        {"session": "09", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "10", "task": "mid", "runs": [1, 2]},
+        {"session": "10", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "11", "task": "mid", "runs": [1, 2]},
+        {"session": "11", "task": "rest", "runs": [1]},
+        {"session": "11", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "12", "task": "mid", "runs": [1, 2]},
+        {"session": "12", "task": "sharedreward", "runs": [1, 2]}
+      ]
+    },
+    {
+      "subject": "101",
+      "anatomical_sessions": [
+        "01",
+        "02",
+        "03",
+        "06",
+        "07",
+        "08",
+        "09",
+        "10",
+        "11"
+      ],
+      "holdout_sessions": [
+        "02",
+        "07",
+        "11"
+      ],
+      "functional": [
+        {"session": "01", "task": "mid", "runs": [1, 2]},
+        {"session": "01", "task": "rest", "runs": [1]},
+        {"session": "01", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "02", "task": "mid", "runs": [1, 2]},
+        {"session": "02", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "03", "task": "mid", "runs": [1]},
+        {"session": "03", "task": "rest", "runs": [1]},
+        {"session": "03", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "06", "task": "mid", "runs": [1, 2]},
+        {"session": "06", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "07", "task": "mid", "runs": [1, 2]},
+        {"session": "07", "task": "rest", "runs": [1]},
+        {"session": "07", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "08", "task": "mid", "runs": [1, 2]},
+        {"session": "08", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "09", "task": "mid", "runs": [1, 2]},
+        {"session": "09", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "10", "task": "mid", "runs": [1, 2]},
+        {"session": "10", "task": "sharedreward", "runs": [1, 2]},
+        {"session": "11", "task": "mid", "runs": [1, 2]},
+        {"session": "11", "task": "rest", "runs": [1]},
+        {"session": "11", "task": "sharedreward", "runs": [1, 2]}
+      ]
+    }
+  ],
+  "conditions": [
+    {
+      "id": "A",
+      "reference": "mean-field",
+      "coreg": "run"
+    },
+    {
+      "id": "D",
+      "reference": "corrected-bold",
+      "coreg": "run"
+    },
+    {
+      "id": "E",
+      "reference": "mean-field",
+      "coreg": "subject"
+    },
+    {
+      "id": "F",
+      "reference": "corrected-bold",
+      "coreg": "subject"
+    },
+    {
+      "id": "G",
+      "reference": "static-first",
+      "coreg": "run"
+    },
+    {
+      "id": "B",
+      "reference": "first-field",
+      "coreg": "run"
+    },
+    {
+      "id": "C",
+      "reference": "early-field",
+      "coreg": "run"
+    }
+  ],
+  "full": [
+    "A",
+    "D",
+    "E",
+    "F",
+    "G",
+    "B",
+    "C"
+  ],
+  "baseline": "A",
+  "registration": "fsl-bbr",
+  "sbref": true,
+  "random_seed": 5071,
+  "paths": {
+    "container": "/ZPOOL/data/tools/fmriprep-26.0.0rc1.simg",
+    "license": "/ZPOOL/data/tools/licenses/fs_license.txt",
+    "templateflow": "/ZPOOL/data/tools/templateflow",
+    "scratch": "/ZPOOL/data/scratch/nosc-fmriprep-precision",
+    "sources": [
+      "/ZPOOL/data/projects/night-owls/bids",
+      "/ZPOOL/data/projects/night-owls",
+      "/ZPOOL/data/projects/ds006707",
+      "/ZPOOL/data/openneuro/ds006707",
+      "/ZPOOL/data/sourcedata/ds006707"
+    ],
+    "anatomical_candidates": [
+      "/ZPOOL/data/projects/night-owls/derivatives/anat-only",
+      "/ZPOOL/data/projects/night-owls/derivatives/fmriprep"
+    ]
+  },
+  "resources": {
+    "jobs": 10,
+    "cpus": 24,
+    "omp": 4,
+    "memory_gib": 36,
+    "reserve_cpus": 16,
+    "reserve_gib": 24,
+    "free_disk_gib": 700,
+    "poll_seconds": 15,
+    "max_cpus": 104,
+    "max_memory_gib": 140,
+    "downloads": 8,
+    "stages": {
+      "t1": {
+        "cpus": 1,
+        "memory_gib": 1,
+        "omp": 1
+      },
+      "anatomy": {
+        "cpus": 8,
+        "memory_gib": 12,
+        "omp": 4
+      },
+      "data": {
+        "cpus": 2,
+        "memory_gib": 4,
+        "omp": 1
+      },
+      "smoke": {
+        "cpus": 8,
+        "memory_gib": 16,
+        "omp": 4
+      },
+      "minimal": {
+        "cpus": 20,
+        "memory_gib": 28,
+        "omp": 4
+      },
+      "spatial": {
+        "cpus": 1,
+        "memory_gib": 2,
+        "omp": 1
+      },
+      "static": {
+        "cpus": 12,
+        "memory_gib": 22,
+        "omp": 4
+      },
+      "full": {
+        "cpus": 24,
+        "memory_gib": 36,
+        "omp": 4
+      },
+      "temporal": {
+        "cpus": 2,
+        "memory_gib": 4,
+        "omp": 1
+      }
+    }
+  },
+  "contrasts": [
+    "D-A",
+    "E-A",
+    "F-D",
+    "F-E",
+    "B-A",
+    "C-A",
+    "G-A"
+  ],
+  "cohort": {
+    "clear_verified_scratch": true,
+    "exclusions": {
+      "sub-101_ses-03_task-mid_run-2": "3.375 mm slice spacing versus 2.970 mm in the other runs. fMRIPrep 26.0.0rc1 rejects the mixed subject template for E and F. Exclude from the common A–G set.",
+      "sub-101_ses-09_task-rest_run-1": "All four echoes have 357 magnitude frames and 338 phase frames. Missing frame identities prevent verified MEDIC pairing."
+    },
+    "pilot_root": "/ZPOOL/data/projects/nosc-fmriprep-precision"
+  }
+}

@@ -159,7 +159,8 @@ def verify_members(out, selected, holdout, coreg):
         "subject BOLD template",
     )
     meta = read(sidecar(ref))
-    wanted = {r for r in selected if r.ses != holdout}
+    held = {holdout} if isinstance(holdout, str) else set(holdout)
+    wanted = {r for r in selected if r.ses not in held}
     membership = []
     for field in ("TemplateData", "TemplateSpace"):
         got = set()

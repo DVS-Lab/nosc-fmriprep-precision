@@ -5,6 +5,9 @@ import json
 import platform
 import shutil
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy
 from pathlib import Path
 
 import nibabel as nib
@@ -17,7 +20,9 @@ from .config import (
     atomic,
     checksum,
     execution_token,
+    holdouts,
     link_input,
+    public_root,
     read,
     require,
     runs,
@@ -45,8 +50,9 @@ from .metrics import itk_matrices, qc_stage
 from .platform import apptainer, container_check_args, copy_subjects, fmriprep_args, host_check, invoke
 
 
-def public_manifest(c, inv, records, infos, headers, entries):
+def public_manifest(c, inv, records, infos, headers, entries, root=ROOT):
     selected = {r: p for p in c["participants"] for r in runs(p)}
+    exclusions = c.get("cohort", {}).get("exclusions", {})
     rows = []
     for r, parts in sorted(inv.items()):
         rows.append(
@@ -57,17 +63,19 @@ def public_manifest(c, inv, records, infos, headers, entries):
                 run=r.number,
                 magnitude_echoes=",".join(str(n) for n, t in sorted(parts) if t == "mag"),
                 phase_echoes=",".join(str(n) for n, t in sorted(parts) if t == "phase"),
-                decision="selected" if r in selected else "outside frozen pilot",
+                decision=(
+                    "selected" if r in selected else exclusions.get(r.prefix, "outside frozen pilot")
+                ),
             )
         )
-    atomic(ROOT / "manifests/inventory.tsv", ds.tsv(rows, list(rows[0])))
+    atomic(root / "manifests/inventory.tsv", ds.tsv(rows, list(rows[0])))
     chosen = []
     for r, p in selected.items():
         h, m = headers[r.prefix], infos[r.prefix]
         chosen.append(
             dict(
                 run=r.prefix,
-                role="held-out" if r.ses == p["holdout_session"] else "training",
+                role="held-out" if r.ses in holdouts(p) else "training",
                 shape="x".join(map(str, h["shape"])),
                 voxel_mm="x".join(f"{z:.3f}" for z in h["zooms"]),
                 orientation=h["orientation"],
@@ -78,9 +86,9 @@ def public_manifest(c, inv, records, infos, headers, entries):
                 anatomy_sessions=",".join(p["anatomical_sessions"]),
             )
         )
-    atomic(ROOT / "manifests/selection.tsv", ds.tsv(chosen, list(chosen[0])))
+    atomic(root / "manifests/selection.tsv", ds.tsv(chosen, list(chosen[0])))
     atomic(
-        ROOT / "manifests/inputs.tsv",
+        root / "manifests/inputs.tsv",
         ds.tsv(
             [
                 {"file": k, "bytes": v["bytes"], "sha256": v["sha256"]}
@@ -109,9 +117,9 @@ def public_manifest(c, inv, records, infos, headers, entries):
                 selected_runs=sum(r in selected for r in rr),
             )
         )
-    atomic(ROOT / "manifests/sessions.tsv", ds.tsv(session_rows, list(session_rows[0])))
+    atomic(root / "manifests/sessions.tsv", ds.tsv(session_rows, list(session_rows[0])))
     save(
-        ROOT / "manifests/snapshot.json",
+        root / "manifests/snapshot.json",
         {
             **c["dataset"],
             "acquired_sessions": len(directories),
@@ -119,12 +127,13 @@ def public_manifest(c, inv, records, infos, headers, entries):
             "participants": len({r.sub for r in inv}),
             "bold_runs": len(inv),
             "selected_runs": len(chosen),
+            **({"excluded_runs": exclusions, "acquisition_runs": len(inv)} if exclusions else {}),
             "selected_bytes": sum(v["bytes"] for v in records.values()),
         },
     )
 
 
-def prepare_catalog(c, cat, base, offline_headers=None):
+def prepare_catalog(c, cat, base, offline_headers=None, root=None):
     d = c["dataset"]
     require(
         ds.git(cat, "rev-parse", d["tag"] + "^{commit}").decode().strip() == d["commit"],
@@ -132,13 +141,17 @@ def prepare_catalog(c, cat, base, offline_headers=None):
     )
     entries = ds.tree(cat, d["commit"])
     inv = ds.inventory(entries)
-    paths = sorted(
-        {path for p in c["participants"] for path in ds.selected_paths(entries, inv, p, c["sbref"])}
-    )
+    people = c["participants"]
+    cohort = "cohort" in c
+    if cohort:
+        from .cohort import acquisition_plan
+
+        people, frozen = acquisition_plan(c, inv, entries)
+    paths = sorted({path for p in people for path in ds.selected_paths(entries, inv, p, c["sbref"])})
     records = ds.file_records(cat, entries, paths)
     cache = base / "headers.json"
     headers = offline_headers
-    if headers is None:
+    if headers is None and not cohort:
         sources = [ROOT / "bids_source" / d["commit"], *c["paths"]["sources"]]
         headers = read(cache) if cache.is_file() else probe_all(records, sources)
     h, info = {}, {}
@@ -146,7 +159,8 @@ def prepare_catalog(c, cat, base, offline_headers=None):
         cat, [v["blob"] for k, v in records.items() if "blob" in v and k.endswith(".json")]
     )
     for p in c["participants"]:
-        h.update(check_headers(headers, p))
+        if headers is not None:
+            h.update(check_headers(headers, p))
         for r in runs(p):
             metadata = {}
             inherited = json.loads(blobs[records[f"task-{r.task}_bold.json"]["blob"]])
@@ -156,14 +170,15 @@ def prepare_catalog(c, cat, base, offline_headers=None):
                     md = {**inherited, **json.loads(blobs[records[rel]["blob"]])}
                     metadata[echo, part] = ds.b0_metadata(md, r, part)
             info[r.prefix] = ds.validate_sidecars(r, metadata)
-        descriptors = [info[r.prefix] for r in runs(p)]
-        require(
-            all(m == descriptors[0] for m in descriptors),
-            "Selected runs differ in TE, TR, PE direction or readout time",
-        )
-    save(cache, headers)
+            if cohort:
+                row = frozen[r.prefix]
+                require(info[r.prefix] == row["acquisition"], f"Frozen metadata mismatch: {r.prefix}")
+                if headers is None:
+                    h[r.prefix] = row
+    if headers is not None:
+        save(cache, headers)
     save(base / "files.json", records)
-    public_manifest(c, inv, records, info, h, entries)
+    public_manifest(c, inv, records, info, h, entries, root or public_root(c, signature(c)))
     return records
 
 
@@ -177,6 +192,7 @@ class Experiment:
         self.registration = c.get("registration", "freesurfer-bbr")
         self.surfaces = self.registration == "freesurfer-bbr"
         self.sig = signature(c)
+        self.public = public_root(c, self.sig)
         self.base = ROOT / ".nosc" / self.sig
         self.lock_fd = lock_fd
         self.src = ROOT / "bids_source" / c["dataset"]["commit"]
@@ -185,6 +201,9 @@ class Experiment:
         self.records = {}
         self.software = {}
         self.token = ""
+        if "cohort" in c:
+            self.download_slots = threading.BoundedSemaphore(c["resources"]["downloads"])
+            self.file_locks = [threading.Lock() for _ in range(64)]
 
     def preflight(self):
         require(
@@ -192,16 +211,16 @@ class Experiment:
         )
         self.base.mkdir(parents=True, exist_ok=True)
         r = self.c["resources"]
-        print(
-            f"Pilot registration {self.registration}. Up to {r['jobs']} heavy jobs, "
-            f"{r['cpus']} CPUs and {r['memory_gib']} GiB per job, {r['omp']} OpenMP threads per node.",
-            flush=True,
-        )
+        print(f"{self.c['name']} registration {self.registration}. Resource budgets {r}", flush=True)
         print("Checking the pinned Night Owls catalog and selected input headers", flush=True)
         self.cat = ds.catalog(ROOT / "bids_source", self.c["dataset"])
-        self.records = prepare_catalog(self.c, self.cat, self.base)
+        self.records = prepare_catalog(self.c, self.cat, self.base, root=self.public)
         size = sum(v["bytes"] for v in self.records.values()) / 2**30
         self.software = host_check(self.c, self.base, size)
+        if "cohort" in self.c:
+            from .resources import Governor
+
+            Governor(self).plan()
         self.software["workflow_commit"] = subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip()
@@ -212,7 +231,8 @@ class Experiment:
             f"Selected {len(self.records)} objects, {size:.2f} GiB; snapshot {self.c['dataset']['commit']}."
         )
         save(self.base / "software.json", self.software)
-        save(ROOT / "manifests/software.json", self.software)
+        save(self.public / "manifests/software.json", self.software)
+        save(self.base / "config.json", self.c)
         for root in self.c["paths"]["anatomical_candidates"]:
             if Path(root).is_dir():
                 print(
@@ -233,6 +253,15 @@ class Experiment:
         return state["product"]
 
     def __call__(self, job, stamp, log):
+        if "cohort" in self.c:
+            # Threads get private argument dictionaries while sharing read-only receipts.
+            worker = copy(self)
+            r = self.c["resources"]
+            worker.c = {**self.c, "resources": {**r, **r["stages"][job.kind]}}
+            return worker.execute_job(job, stamp, log)
+        return self.execute_job(job, stamp, log)
+
+    def execute_job(self, job, stamp, log):
         p = next(p for p in self.c["participants"] if p["subject"] == job.sub)
         runlist = runs(p)
         key = Path(self.sig) / job.name / stamp
@@ -251,17 +280,28 @@ class Experiment:
         def get(name):
             return self.product(job.sub + "." + name)
 
-        def call(mode, extra, argv, capture=None):
+        def call(mode, extra, argv, capture=None, worker_dir=None):
+            work = worker_dir or scratch
+            job_log = log if worker_dir is None else local / (worker_dir.name + ".log")
             invoke(
-                apptainer(
-                    self.c, mode, [(local, "/check", "rw"), (scratch, "/work", "rw"), *extra], argv
-                ),
-                log,
+                apptainer(self.c, mode, [(local, "/check", "rw"), (work, "/work", "rw"), *extra], argv),
+                job_log,
                 self.lock_fd,
                 capture,
             )
 
         cond = next((v for v in self.c["conditions"] if v["id"] == job.condition), {})
+        if "cohort" in self.c and job.kind in {"t1", "data"}:
+            from .cohort import acquire_inputs
+
+            return acquire_inputs(self, job, p, view, local, log, call)
+        if "cohort" in self.c and job.kind not in {"t1", "anatomy", "data"}:
+            selected = set(get("data")["runs"])
+            runlist = [r for r in runlist if r.prefix in selected]
+            p = {
+                **p,
+                "functional": [{"session": r.ses, "task": r.task, "runs": [r.number]} for r in runlist],
+            }
         if job.kind in {"t1", "data"}:
             entries = {
                 k: v
@@ -295,13 +335,13 @@ class Experiment:
                         done += 1
                         progress(f"Verified image {done}/{image_count}: {Path(k).name}")
             selected = [] if job.kind == "t1" else runlist
-            ds.stage_view(self.src, view, wanted, p, selected, p["holdout_session"])
+            ds.stage_view(self.src, view, wanted, p, selected, holdouts(p))
             audit = self.validate_view(view, p, selected, "dynamic", local, call)
             paths = [*view.rglob("*"), *audit]
             if job.kind == "data":
                 # Separate one-run view includes the same anatomical inputs, with its own database.
                 smoke = view.parent / (stamp + "-smoke")
-                ds.stage_view(self.src, smoke, wanted, p, runlist[:1], p["holdout_session"])
+                ds.stage_view(self.src, smoke, wanted, p, runlist[:1], holdouts(p))
                 paths += [*smoke.rglob("*")]
             else:
                 smoke = None
@@ -311,13 +351,18 @@ class Experiment:
         if job.kind == "static":
             require(self.software["static_cli"], "G needs wk-medic and fslroi in the specified image")
             source = Path(get("data")["view"])
-            self.static_view(source, view, p, local, scratch, call)
+            view, runlist, omitted = self.static_view(source, view, p, local, scratch, call)
             audit = self.validate_view(view, p, runlist, "static", local, call)
-            return {"view": str(view)}, [f for f in view.rglob("*") if f.is_file()] + audit
+            product = {"view": str(view), "available": [r.prefix for r in runlist], "omitted": omitted}
+            return product, [f for f in view.rglob("*") if f.is_file()] + audit
+        if "cohort" in self.c and cond.get("reference") == "static-first":
+            available = set(get("static-" + job.condition)["available"])
+            runlist = [r for r in runlist if r.prefix in available]
         if job.kind in {"spatial", "temporal"}:
             name = ("minimal-" if job.kind == "spatial" else "full-") + job.condition
             paths = qc_stage(get(name), get("anatomy")["anatomy"], p, local)
-            return {"qc": str(local)}, paths
+            packet = read(local / "metrics.json")
+            return {"qc": str(local), "omitted": packet.get("omitted", {})}, paths
         if job.kind == "anatomy":
             view = Path(get("t1")["view"])
             fs = out / "sourcedata/freesurfer"
@@ -512,7 +557,7 @@ class Experiment:
                 {
                     **vars(r),
                     "id": r.field_id(mode == "static"),
-                    "membership": "n/a" if r.ses == p["holdout_session"] else "include",
+                    "membership": "n/a" if r.ses in holdouts(p) else "include",
                 }
                 for r in runlist
             ]
@@ -539,8 +584,10 @@ class Experiment:
             copy_function=copy_staged,
             ignore=shutil.ignore_patterns("*_part-phase_*", "*_scans.tsv"),
         )
-        # Replacement via atomic rename detaches private metadata before modification.
-        for r in runs(p):
+
+        def estimate(r):
+            run_work = scratch / r.prefix
+            run_work.mkdir()
             d = view / r.folder
             stem = f"sub-{r.sub}_ses-{r.ses}_acq-{r.task}_run-{r.number}"
             fmap = d.parent / "fmap"
@@ -561,16 +608,21 @@ class Experiment:
                 prefix,
             ]
             binds = [(source, "/dynamic", "ro"), (view, "/static", "rw")]
-            call("exec", binds, cmd)
+            call("exec", binds, cmd, worker_dir=run_work)
             dest = "/static/" + str(fmap.relative_to(view) / stem)
             for infile, suffix in [
                 (prefix + "_fieldmaps.nii", "fieldmap"),
                 (base + "_echo-1_part-mag_bold.nii.gz", "magnitude"),
             ]:
-                call("exec", binds, ["fslroi", infile, dest + "_" + suffix + ".nii.gz", "0", "1"])
+                call(
+                    "exec",
+                    binds,
+                    ["fslroi", infile, dest + "_" + suffix + ".nii.gz", "0", "1"],
+                    worker_dir=run_work,
+                )
                 out = nib.load(fmap / (stem + "_" + suffix + ".nii.gz"))
                 src = nib.load(
-                    scratch / (stem + "_fieldmaps.nii")
+                    run_work / (stem + "_fieldmaps.nii")
                     if suffix == "fieldmap"
                     else source / r.folder / (r.prefix + "_echo-1_part-mag_bold.nii.gz")
                 )
@@ -607,6 +659,35 @@ class Experiment:
                 if suffix == "fieldmap":
                     md.update(Units="Hz", B0FieldIdentifier=r.field_id(True), IntendedFor=targets)
                 save(fmap / (stem + "_" + suffix + ".json"), md)
+
+        limits = self.c["resources"]
+        workers = limits["cpus"] // limits["omp"] if "cohort" in self.c else 1
+        runlist = runs(p)
+        failures = {}
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {pool.submit(estimate, r): r for r in runlist}
+            for future, r in futures.items():
+                try:
+                    future.result()
+                except (RuntimeError, OSError, ValueError, nib.filebasedimages.ImageFileError) as exc:
+                    if "cohort" not in self.c:
+                        raise
+                    failures[r.prefix] = str(exc)
+        if failures:
+            save(local / "static-errors.json", failures)
+            runlist = [r for r in runlist if r.prefix not in failures]
+            require(runlist, f"All static estimates failed. Inspect {local}/static-errors.json")
+            # Retain every partial result. Publish a second, filtered read-only
+            # input view so no incomplete field can enter fMRIPrep.
+            rejected = tuple(name + "_" for k in failures for name in (k, k.replace("_task-", "_acq-")))
+            clean = view.with_name(view.name + "-accepted")
+            shutil.copytree(
+                view,
+                clean,
+                copy_function=copy_staged,
+                ignore=lambda _, names: [name for name in names if name.startswith(rejected)],
+            )
+            view = clean
         for scans in source.glob("sub-*/ses-*/*_scans.tsv"):
             session = view / scans.parent.relative_to(source)
             with scans.open() as f:
@@ -616,6 +697,7 @@ class Experiment:
             for path in sorted((session / "fmap").glob("*.nii.gz")):
                 rows.append({**dict.fromkeys(cols, "n/a"), "filename": str(path.relative_to(session))})
             atomic(session / scans.name, ds.tsv(rows, cols))
+        return view, runlist, {key: "G static estimation or extraction failed" for key in failures}
 
     def process(self, job, p, cond, runlist, out, local, log, call, get, allow_cache=True):
         anat = get("anatomy")
@@ -641,6 +723,15 @@ class Experiment:
                 s = states.get(job.sub + "." + suffix, {})
                 if s.get("status") == "completed":
                     candidates.append(s["product"])
+        if allow_cache and "cohort" in self.c and not static and job.kind in {"smoke", "minimal"}:
+            from .cohort import pilot_candidates
+
+            if not any(all(r.prefix in item["runs"] for r in runlist) for item in candidates):
+                with log.open("a") as stream:
+                    try:
+                        candidates.extend(pilot_candidates(self, job.sub, runlist, view, stream))
+                    except (OSError, KeyError, ValueError) as exc:
+                        print(f"Pilot cache unavailable, estimating locally: {exc}", file=stream)
         pairs = []
         by_relative = set()
         hits = {"hmc": 0, "field": 0}
@@ -767,7 +858,7 @@ class Experiment:
             target.parent.mkdir(parents=True, exist_ok=True)
             link_input(source, target)
         template, record["template_membership"] = verify_members(
-            inspected, runlist, p["holdout_session"], cond["coreg"]
+            inspected, runlist, holdouts(p), cond["coreg"]
         )
         expected.extend(template)
         for r in runlist:
