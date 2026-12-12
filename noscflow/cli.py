@@ -25,7 +25,6 @@ from .config import (
 )
 from .engine import acquire, active, schedule, selected_jobs, verified_states
 from .platform import fmriprep_args
-from .report import summarize
 from .run import Experiment
 from .resources import Governor, LIMITS, limits, validate_limits
 
@@ -47,6 +46,13 @@ PUBLIC = (
     "figures/figure2.png",
     "figures/figure2.pdf",
 )
+
+
+def summarize(exp):
+    # Defer Matplotlib's first font scan until the report worker needs it.
+    from .report import summarize as render_summary
+
+    return render_summary(exp)
 
 
 def plan(exp):
