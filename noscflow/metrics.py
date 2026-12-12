@@ -82,12 +82,18 @@ def anatomy_grid(products, mm=3.0):
     shape = tuple(np.ceil(np.asarray(t1.shape) * nib.affines.voxel_sizes(t1.affine) / mm).astype(int))
     grid = (shape, nib.affines.rescale_affine(t1.affine, t1.shape, (mm,) * 3, shape))
     mask = load_on(products["mask"], grid, order=0) > 0
-    aparc = load_on(products["parc"], grid, order=0).astype(int)
-    cortex = ((aparc >= 1000) & (aparc < 1036)) | ((aparc >= 2000) & (aparc < 2036))
-    wm = np.isin(aparc, [2, 41])
-    boundary = cortex & ndi.binary_dilation(wm) & ndi.binary_erosion(mask)
-    roi = np.isin(aparc, [1012, 1014, 2012, 2014, 1007, 1009, 2007, 2009]) & mask
-    require(boundary.any() and roi.any(), "Missing cortical boundaries or prespecified aparc ROI")
+    if "parc" in products:
+        aparc = load_on(products["parc"], grid, order=0).astype(int)
+        gray = ((aparc >= 1000) & (aparc < 1036)) | ((aparc >= 2000) & (aparc < 2036))
+        wm = np.isin(aparc, [2, 41])
+        roi = np.isin(aparc, [1012, 1014, 2012, 2014, 1007, 1009, 2007, 2009]) & mask
+        require(roi.any(), "Missing prespecified aparc ROI")
+    else:
+        dseg = load_on(products["dseg"], grid, order=0)
+        gray, wm = dseg == 1, dseg == 2
+        roi = None
+    boundary = gray & ndi.binary_dilation(wm) & ndi.binary_erosion(mask)
+    require(boundary.any(), "Missing gray–white boundary on the common T1w grid")
     return grid, mask, boundary, roi
 
 
@@ -176,9 +182,9 @@ def temporal(path, grid, pull, brain, roi, keep, fd):
     return {
         "tsnr": float(np.median(tsnr[brain])),
         "signal_sd": float(np.median(std[brain])),
-        "roi_tsnr": float(np.median(tsnr[roi])),
-        "roi_coverage": float(valid[roi].mean()),
-        "roi_signal_ratio": float(np.median(mean[roi]) / brain_level),
+        "roi_tsnr": float(np.median(tsnr[roi])) if roi is not None else None,
+        "roi_coverage": float(valid[roi].mean()) if roi is not None else None,
+        "roi_signal_ratio": float(np.median(mean[roi]) / brain_level) if roi is not None else None,
         "temporal_coverage": float(valid[brain].mean()),
         "fd_dvars_r": finite_corr(moves, dvs),
         "n_frames": n,

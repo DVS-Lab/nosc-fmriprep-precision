@@ -95,7 +95,7 @@ def runs(person):
 
 def validate(c):
     require(
-        set(c)
+        set(c) - {"registration"}
         == {
             "name",
             "dataset",
@@ -110,6 +110,10 @@ def validate(c):
             "contrasts",
         },
         "Unknown or missing configuration keys",
+    )
+    require(
+        c.get("registration", "freesurfer-bbr") in {"fsl-bbr", "freesurfer-bbr"},
+        "Select fsl-bbr or freesurfer-bbr for registration",
     )
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", c["name"]), "Invalid study name")
     d = c["dataset"]

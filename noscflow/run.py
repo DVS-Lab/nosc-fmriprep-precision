@@ -139,7 +139,8 @@ def prepare_catalog(c, cat, base, offline_headers=None):
     cache = base / "headers.json"
     headers = offline_headers
     if headers is None:
-        headers = read(cache) if cache.is_file() else probe_all(records, c["paths"]["sources"])
+        sources = [ROOT / "bids_source" / d["commit"], *c["paths"]["sources"]]
+        headers = read(cache) if cache.is_file() else probe_all(records, sources)
     h, info = {}, {}
     blobs = ds.git_blobs(
         cat, [v["blob"] for k, v in records.items() if "blob" in v and k.endswith(".json")]
@@ -173,6 +174,8 @@ class FunctionalCacheError(RuntimeError):
 class Experiment:
     def __init__(self, c, lock_fd=None):
         self.c = c
+        self.registration = c.get("registration", "freesurfer-bbr")
+        self.surfaces = self.registration == "freesurfer-bbr"
         self.sig = signature(c)
         self.base = ROOT / ".nosc" / self.sig
         self.lock_fd = lock_fd
@@ -188,6 +191,12 @@ class Experiment:
             platform.system() == "Linux", "Linux2 preflight requires Linux. Use dry-run on the Mac."
         )
         self.base.mkdir(parents=True, exist_ok=True)
+        r = self.c["resources"]
+        print(
+            f"Pilot registration {self.registration}. Up to {r['jobs']} heavy jobs, "
+            f"{r['cpus']} CPUs and {r['memory_gib']} GiB per job, {r['omp']} OpenMP threads per node.",
+            flush=True,
+        )
         print("Checking the pinned Night Owls catalog and selected input headers", flush=True)
         self.cat = ds.catalog(ROOT / "bids_source", self.c["dataset"])
         self.records = prepare_catalog(self.c, self.cat, self.base)
@@ -197,6 +206,7 @@ class Experiment:
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip()
         self.software["analysis_signature"] = self.sig
+        self.software["registration"] = self.registration
         self.token = execution_token(self.sig, self.software)
         print(
             f"Selected {len(self.records)} objects, {size:.2f} GiB; snapshot {self.c['dataset']['commit']}."
@@ -311,8 +321,8 @@ class Experiment:
         if job.kind == "anatomy":
             view = Path(get("t1")["view"])
             fs = out / "sourcedata/freesurfer"
-            fs.mkdir(parents=True)
             identity = {
+                "registration": self.registration,
                 "container": self.software["image_sha256"],
                 "templates": self.software["template_sha256"],
                 "threads": [self.c["resources"]["cpus"], self.c["resources"]["omp"]],
@@ -329,7 +339,7 @@ class Experiment:
             }
             candidate = self.external_anatomy(identity, log)
             if candidate:
-                # Only copy the verified anatomical and FreeSurfer files from an external derivative.
+                # Copy the derivative inventory verified for this registration backend.
                 inventory = read(candidate / "nosc-anatomy.json")["digests"]
                 for rel in inventory:
                     dest = out / rel
@@ -338,14 +348,14 @@ class Experiment:
                         ["cp", "--reflink=auto", "-L", str(candidate / rel), str(dest)], check=True
                     )
             else:
-                call(
-                    "run",
-                    [(view, "/bids", "ro"), (out, "/out", "rw"), (fs, "/fs", "rw")],
-                    fmriprep_args(self.c, job.sub, "anatomy"),
-                )
-            products = anatomy(out, job.sub)
+                binds = [(view, "/bids", "ro"), (out, "/out", "rw")]
+                if self.surfaces:
+                    fs.mkdir(parents=True)
+                    binds.append((fs, "/fs", "rw"))
+                call("run", binds, fmriprep_args(self.c, job.sub, "anatomy"))
+            products = anatomy(out, job.sub, self.surfaces)
             relevant = [f for f in (out / ("sub-" + job.sub)).glob("**/anat/*") if f.is_file()]
-            expected = fs_files(fs, job.sub)
+            expected = fs_files(fs, job.sub) if self.surfaces else []
             t1s = sorted(view.glob("sub-*/ses-*/anat/*_T1w.nii.gz"))
             require(t1s, "No anatomical inputs")
             if len(t1s) == 1:
@@ -368,11 +378,9 @@ class Experiment:
                     sorted(map(acquisition, xfms), key=str) == sorted(map(acquisition, t1s), key=str),
                     "Expected one raw-to-common T1w transform per selected anatomical acquisition",
                 )
-            reuse_files = (
-                relevant
-                + [out / "dataset_description.json"]
-                + [f for f in fs.rglob("*") if f.is_file()]
-            )
+            reuse_files = relevant + [out / "dataset_description.json"]
+            if self.surfaces:
+                reuse_files.extend(f for f in fs.rglob("*") if f.is_file())
             save(
                 out / "nosc-anatomy.json",
                 {
@@ -382,7 +390,8 @@ class Experiment:
             )
             return {
                 "out": str(out),
-                "fs": str(fs),
+                "registration": self.registration,
+                "fs": str(fs) if self.surfaces else None,
                 "n_t1w": len(t1s),
                 "anatomy": {k: str(v) for k, v in products.items()},
             }, [*reuse_files, *expected, out / "nosc-anatomy.json"]
@@ -415,7 +424,8 @@ class Experiment:
             if not receipt.is_file():
                 continue
             rec = read(receipt)
-            if rec.get("identity") != identity:
+            original = rec.get("identity", {})
+            if {"registration": "freesurfer-bbr", **original} != identity:
                 continue
             sub = identity["subject"]
             expected = {
@@ -424,13 +434,15 @@ class Experiment:
                 if f.is_file()
             }
             fs = candidate / "sourcedata/freesurfer"
-            expected.update(str(f.relative_to(candidate)) for f in fs.rglob("*") if f.is_file())
+            if self.surfaces:
+                expected.update(str(f.relative_to(candidate)) for f in fs.rglob("*") if f.is_file())
             expected.add("dataset_description.json")
             if expected == set(rec.get("digests", {})) and all(
                 checksum(candidate / k) == rec["digests"][k] for k in expected
             ):
-                fs_files(fs, sub)
-                anatomy(candidate, sub)
+                if self.surfaces:
+                    fs_files(fs, sub)
+                anatomy(candidate, sub, self.surfaces)
                 return candidate
             with log.open("a") as f:
                 print(
@@ -671,14 +683,15 @@ class Experiment:
             [(anat_base, f) for f in (anat_base / ("sub-" + job.sub)).glob("**/anat/*") if f.is_file()],
             VERSION,
         )
-        fs = local / "fs"
-        copy_subjects(Path(anat["fs"]), fs)
         binds = [
             (view, "/bids", "ro"),
             (out, "/out", "rw"),
-            (fs, "/fs", "rw"),
             (anat_view, "/anat", "ro"),
         ]
+        if self.surfaces:
+            fs = local / "fs"
+            copy_subjects(Path(anat["fs"]), fs)
+            binds.append((fs, "/fs", "rw"))
         if pairs:
             binds.append((prior, "/prior", "ro"))
         start = 0 if allow_cache else log.stat().st_size
@@ -731,6 +744,7 @@ class Experiment:
             "condition": cond["id"],
             "reference": cond["reference"],
             "coreg": cond["coreg"],
+            "registration": self.registration,
             "level": level,
             "runs": {},
             "cache_hits": hits,
@@ -760,6 +774,16 @@ class Experiment:
             raw = view / r.folder / (r.prefix + "_echo-1_part-mag_bold.nii.gz")
             n = nib.load(raw).shape[3]
             ref, mask, chain = registration(inspected, r, cond["coreg"])
+            if self.registration == "fsl-bbr":
+                metadata = chain[-1].with_suffix(".json")
+                require(
+                    metadata.is_file()
+                    and any(
+                        tool.get("Name") == "flirt" for tool in read(metadata).get("GeneratedBy", [])
+                    ),
+                    f"Expected FLIRT provenance on the BOLD-to-T1w transform for {r.prefix}: {metadata}",
+                )
+                expected.append(metadata)
             ri = nib.load(ref)
             mi = nib.load(mask)
             require(

@@ -10,15 +10,129 @@ from unittest.mock import patch
 import nibabel as nib
 import numpy as np
 
-from noscflow.cli import launch
+from noscflow.cli import launch, switch_pilot
 from noscflow.config import ROOT, read, runs, save
 from noscflow.derivatives import sidecar
-from noscflow.engine import Job, active
+from noscflow.engine import Job, acquire, active
 from noscflow.run import Experiment, FunctionalCacheError
 from test_metrics import affine_file
 
 
 class ExecutionTests(unittest.TestCase):
+    def test_shared_volumetric_anatomy_reuses_only_matching_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg = read(ROOT / "config/pilot.json")
+            cfg["paths"].update(scratch=str(root / "scratch"), anatomical_candidates=[])
+            cfg["resources"]["free_disk_gib"] = 0
+            exp = Experiment(cfg)
+            exp.software = {"image_sha256": "test-image", "template_sha256": {}}
+            view = root / "raw"
+            out = root / "derivatives" / exp.sig / "103.anatomy" / "first"
+            folder = out / "sub-103/anat"
+            dseg = np.zeros((5, 6, 7), dtype="uint8")
+            dseg[1:4] = 1
+            dseg[2:3] = 2
+            for ses in ("01", "02"):
+                raw = view / f"sub-103/ses-{ses}/anat/sub-103_ses-{ses}_T1w.nii.gz"
+                raw.parent.mkdir(parents=True)
+                nib.save(nib.Nifti1Image(dseg, np.eye(4)), raw)
+                exp.records[str(raw.relative_to(view))] = {"sha256": "fixture-" + ses}
+
+            def write_anatomy(args, *rest):
+                self.assertIn("--fs-no-reconall", args)
+                self.assertFalse(any(":/fs:" in arg for arg in args))
+                folder.mkdir(parents=True)
+                for suffix, data in [
+                    ("desc-preproc_T1w", dseg),
+                    ("desc-brain_mask", dseg > 0),
+                    ("dseg", dseg),
+                ]:
+                    nib.save(
+                        nib.Nifti1Image(data.astype("uint8"), np.eye(4)),
+                        folder / f"sub-103_{suffix}.nii.gz",
+                    )
+                for ses in ("01", "02"):
+                    affine_file(folder / f"sub-103_ses-{ses}_from-orig_to-T1w_xfm.txt", [np.eye(4)])
+                save(out / "dataset_description.json", {"Name": "fixture"})
+
+            log = root / "anat.log"
+            with patch("noscflow.run.ROOT", root), patch.object(
+                exp, "product", return_value={"view": str(view)}
+            ), patch("noscflow.run.invoke", side_effect=write_anatomy):
+                product, paths = exp(Job("103.anatomy", "anatomy", "103"), "first", log)
+                self.assertEqual(product["n_t1w"], 2)
+                self.assertEqual(set(product["anatomy"]), {"t1", "mask", "dseg"})
+                self.assertIsNone(product["fs"])
+                self.assertTrue(all(f.is_file() for f in paths))
+                receipt = read(out / "nosc-anatomy.json")
+                self.assertEqual(exp.external_anatomy(receipt["identity"], log), out)
+                receipt["identity"].pop("registration")
+                save(out / "nosc-anatomy.json", receipt)
+                self.assertIsNone(
+                    exp.external_anatomy({**receipt["identity"], "registration": "fsl-bbr"}, log)
+                )
+
+    def test_switch_only_retires_previous_verified_pilot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            state = root / ".nosc"
+            old = state / "old"
+            (old / "logs").mkdir(parents=True)
+            log = old / "logs/night.log"
+            log.touch()
+            config = root / "pilot.json"
+            config.touch()
+            save(old / "launch.json", {"pid": 101, "log": str(log)})
+            procfs = root / "proc"
+            for pid, parent, pgid, sid in [
+                (101, 1, 101, 101),
+                (102, 101, 102, 102),
+                (103, 1, 103, 103),
+            ]:
+                proc = procfs / str(pid)
+                proc.mkdir(parents=True)
+                (proc / "stat").write_text(
+                    f"{pid} (worker) name) S {parent} {pgid} {sid} " + "0 " * 15 + "876"
+                )
+            proc = procfs / "101"
+            (proc / "cwd").symlink_to(root)
+            (proc / "fd").mkdir()
+            (proc / "fd/1").symlink_to(log)
+            lock = state / "runner.lock"
+            (proc / "fd/7").symlink_to(lock)
+            exp = Experiment(read(ROOT / "config/pilot.json"))
+            exp.base = old
+            cmd = proc / "cmdline"
+            cmd.write_bytes(b"unrelated\0")
+            with acquire(lock) as held, patch("noscflow.cli.ROOT", root), patch(
+                "os.getsid", return_value=101
+            ), patch("os.getpgid", return_value=101), patch("os.killpg") as group, patch(
+                "os.kill"
+            ) as worker, patch(
+                "noscflow.cli.launch"
+            ) as start:
+                with self.assertRaisesRegex(ValueError, "identify one detached runner"):
+                    switch_pilot(exp, config, procfs)
+                cmd.write_bytes(b"python\0-m\0noscflow.cli\0run\0--config\0" + bytes(config) + b"\0")
+                switch_pilot(exp, config, procfs)
+                group.assert_not_called()
+                worker.assert_not_called()
+                start.assert_not_called()
+                exp.base = state / "new"
+
+                def stop_group(pid, sig):
+                    self.assertEqual(pid, 101)
+                    held.close()
+                    (proc / "stat").unlink()
+
+                group.side_effect = stop_group
+                worker.side_effect = lambda pid, sig: (procfs / str(pid) / "stat").unlink()
+                switch_pilot(exp, config, procfs)
+                self.assertEqual(worker.call_args.args[0], 102)
+                self.assertTrue((procfs / "103/stat").is_file())
+                start.assert_called_once_with(exp, config, None)
+
     def test_failed_cache_has_one_fresh_recomputation(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -104,11 +218,9 @@ class ExecutionTests(unittest.TestCase):
             anat = root / "anatomy"
             aseg = anat / ("sub-" + subject) / "anat" / "sub-103_desc-preproc_T1w.nii.gz"
             image(aseg, vol)
-            fs = anat / "fs"
-            fs.mkdir()
             data = {
                 "data": {"view": str(view)},
-                "anatomy": {"out": str(anat), "fs": str(fs), "anatomy": {"t1": str(aseg)}},
+                "anatomy": {"out": str(anat), "fs": None, "anatomy": {"t1": str(aseg)}},
             }
             im4 = lambda path: image(path, arr)
             for level in ("minimal", "full"):
@@ -125,6 +237,8 @@ class ExecutionTests(unittest.TestCase):
 
                 def fake(mode, binds, argv):
                     self.assertEqual(mode, "run")
+                    self.assertIn("--fs-no-reconall", argv)
+                    self.assertFalse(any(dest == "/fs" for _, dest, _ in binds))
                     save(out / "dataset_description.json", {"Name": "fixture", "BIDSVersion": "1.8.0"})
                     func = out / r.folder
                     func.mkdir(parents=True)
@@ -139,10 +253,11 @@ class ExecutionTests(unittest.TestCase):
                             func / (r.prefix + "_from-orig_to-run_mode-image_desc-hmc_xfm.txt"),
                             [np.eye(4)] * n,
                         )
-                        affine_file(
+                        transform = affine_file(
                             func / (r.prefix + "_from-run_to-T1w_mode-image_desc-coreg_xfm.txt"),
                             [np.eye(4)],
                         )
+                        save(transform.with_suffix(".json"), {"GeneratedBy": [{"Name": "flirt"}]})
                         fmap = func.parent / "fmap"
                         pre = f"sub-103_ses-01_run-1_fmapid-{r.field_id()}_desc-"
                         f = fmap / (pre + "preproc_fieldmap.nii.gz")

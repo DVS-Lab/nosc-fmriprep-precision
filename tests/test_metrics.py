@@ -53,7 +53,7 @@ class MetricTests(unittest.TestCase):
         self.products = {}
         for k, arr in {
             "t1": self.seg,
-            "dseg": self.seg,
+            "dseg": np.where(self.seg == 1012, 1, self.seg).astype("int16"),
             "mask": self.brain.astype("uint8"),
             "parc": self.seg,
         }.items():
@@ -89,6 +89,18 @@ class MetricTests(unittest.TestCase):
         grid, brain, edge, roi = anatomy_grid(self.products)
         image = np.where(self.radius < 7, 90, np.where(self.brain, 200, 0)).astype(float)
         fit = spatial(image, brain, brain, edge)
+        volumes = {key: path for key, path in self.products.items() if key != "parc"}
+        vgrid, vbrain, vedge, vroi = anatomy_grid(volumes)
+        np.testing.assert_array_equal(vedge, edge)
+        self.assertIsNone(vroi)
+        series = self.tmp / "series.nii.gz"
+        nib.save(nib.Nifti1Image(np.stack([image + n for n in (0, 1, 3)], -1), self.aff), series)
+        result = temporal(series, vgrid, None, vbrain, vroi, np.ones(3, dtype=bool), [0, 1, 2])
+        self.assertGreater(result["tsnr"], 0)
+        self.assertEqual(result["temporal_coverage"], 1)
+        self.assertTrue(
+            all(result[k] is None for k in ("roi_tsnr", "roi_coverage", "roi_signal_ratio"))
+        )
         self.assertEqual(fit["dice"], 1)
         shifted = spatial(np.roll(image, 4, axis=0), brain, brain, edge)
         self.assertGreater(fit["boundary_rank"], shifted["boundary_rank"])

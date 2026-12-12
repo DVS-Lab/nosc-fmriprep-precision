@@ -11,7 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 
-def environment():
+def environment(registration):
     for name in ("fmriprep", "sdcflows", "warpkit", "nipost"):
         import_module(name)
     for module, methods in (
@@ -55,7 +55,7 @@ def environment():
         "--me-output-echos",
         "--subject-anatomical-reference",
         "--ignore",
-        "--fs-subjects-dir",
+        "--fs-no-reconall" if registration == "fsl-bbr" else "--fs-subjects-dir",
         "--hmc-method",
     ):
         if option not in opts:
@@ -63,8 +63,10 @@ def environment():
     Path("/check/fmriprep-help.txt").write_text(opts)
     for tool in (
         "bids-validator",
-        "recon-all",
-        "bbregister",
+        *(("recon-all", "bbregister") if registration == "freesurfer-bbr" else ()),
+        "mri_coreg",
+        "lta_convert",
+        "mri_robust_register",
         "mri_robust_template",
         "mcflirt",
         "flirt",
@@ -163,6 +165,6 @@ def associations(sub, mode, bids_dir="/bids", check_dir="/check"):
 
 if __name__ == "__main__":
     if sys.argv[1] == "environment":
-        environment()
+        environment(*sys.argv[2:])
     else:
         associations(*sys.argv[2:])

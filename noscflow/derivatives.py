@@ -37,7 +37,7 @@ def sidecar(path):
     return path.with_name(path.name.removesuffix(".nii.gz") + ".json")
 
 
-def anatomy(out, sub):
+def anatomy(out, sub, surfaces=True):
     def find(ending, **kw):
         return one(
             files(out, sub, "anat", ending, space=None, **kw), f"common anatomical {ending} {kw}"
@@ -47,8 +47,9 @@ def anatomy(out, sub):
         "t1": find("_T1w.nii.gz", desc="preproc"),
         "mask": find("_mask.nii.gz", desc="brain"),
         "dseg": find("_dseg.nii.gz", desc=None),
-        "parc": find("_dseg.nii.gz", desc="aparcaseg"),
     }
+    if surfaces:
+        product["parc"] = find("_dseg.nii.gz", desc="aparcaseg")
     t1 = nib.load(product["t1"])
     for p in product.values():
         im = nib.load(p)
@@ -58,8 +59,10 @@ def anatomy(out, sub):
             and np.allclose(im.affine, t1.affine, atol=1e-4),
             f"Anatomical grids disagree: {p}",
         )
-    for name in ("t1", "mask", "dseg", "parc"):
+    for name in product:
         require(np.ptp(np.asanyarray(nib.load(product[name]).dataobj)) > 0, f"Empty anatomical {name}")
+    labels = np.asanyarray(nib.load(product["dseg"]).dataobj)
+    require(np.any(labels == 1) and np.any(labels == 2), "Missing gray or white matter in T1w dseg")
     return product
 
 

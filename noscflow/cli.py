@@ -4,8 +4,10 @@ import argparse
 import collections
 import os
 import shlex
+import signal
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 from .config import ROOT, checksum, execution_token, read, require, runs, save, timestamp, validate
@@ -48,6 +50,7 @@ def plan(exp):
     for j in exp.jobs:
         print(f"  {j.name:22} needs {', '.join(j.deps) or 'pinned inventory'}")
     print("Configured per-job ceilings", c["resources"])
+    print("Shared anatomy and registration", exp.registration)
     for cond in c["conditions"]:
         for level in ("minimal", "full"):
             if level == "minimal" or cond["id"] in c["full"]:
@@ -82,6 +85,10 @@ def show_status(exp):
 def launch(exp, cfg, only):
     root_lock = ROOT / ".nosc/runner.lock"
     with acquire(root_lock) as lock:
+        require(
+            not (root_lock.parent / "retiring.json").exists(),
+            "A previous pilot is retiring. Use switch-pilot to finish the transition.",
+        )
         selected_jobs(exp.jobs, only)
         folder = exp.base / "logs"
         folder.mkdir(parents=True, exist_ok=True)
@@ -106,6 +113,113 @@ def launch(exp, cfg, only):
         return proc
 
 
+def detached_runner(receipt, cfg, procfs):
+    record = read(receipt)
+    pid = record["pid"]
+    proc = procfs / str(pid)
+    log = Path(record["log"])
+    try:
+        args = (proc / "cmdline").read_bytes().decode().rstrip("\0").split("\0")
+        if (
+            pid <= 1
+            or proc.stat().st_uid != os.getuid()
+            or os.getsid(pid) != pid
+            or os.getpgid(pid) != pid
+            or (proc / "cwd").resolve() != ROOT.resolve()
+            or args[1:5] != ["-m", "noscflow.cli", "run", "--config"]
+            or len(args) < 6
+            or Path(args[5]).resolve() != cfg
+            or log.parent != receipt.parent / "logs"
+            or not (proc / "fd/1").samefile(log)
+        ):
+            return None
+        lock = ROOT / ".nosc/runner.lock"
+        if any(os.path.realpath(fd) == str(lock.resolve()) for fd in (proc / "fd").iterdir()):
+            return pid
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+    return None
+
+
+def process_info(directory):
+    try:
+        # Linux proc(5): comm may contain spaces and parentheses.
+        if directory.stat().st_uid == os.getuid():
+            fields = (directory / "stat").read_text().rsplit(")", 1)[1].split()
+            if fields[0] not in {"Z", "X"}:
+                return int(fields[1]), int(fields[2]), int(fields[3]), int(fields[19])
+    except (FileNotFoundError, ProcessLookupError, PermissionError):
+        pass
+    return None
+
+
+def switch_pilot(exp, cfg, procfs=Path("/proc")):
+    state = ROOT / ".nosc"
+    lock = state / "runner.lock"
+    retirement = state / "retiring.json"
+    with acquire(state / "switch.lock"):
+        matches = []
+        if active(lock):
+            matches = [
+                (receipt.parent, pid)
+                for receipt in state.glob("*/launch.json")
+                if (pid := detached_runner(receipt, cfg, procfs)) is not None
+            ]
+            require(
+                len(matches) == 1 or (not matches and retirement.is_file()),
+                "Could not identify one detached runner for this checkout and config. Check its supervisor log.",
+            )
+        if matches:
+            generation, pid = matches[0]
+            if generation == exp.base:
+                print(f"Current pilot is already running under PID {pid}.")
+                return
+            processes = {
+                int(p.name): info
+                for p in procfs.glob("[0-9]*")
+                if (info := process_info(p)) is not None
+            }
+            require(pid in processes, "Supervisor exited during inspection. Retry the switch.")
+            family = {p for p, (_, _, sid, _) in processes.items() if sid == pid}
+            while descendants := {p for p, info in processes.items() if info[0] in family} - family:
+                family.update(descendants)
+            require(
+                detached_runner(generation / "launch.json", cfg, procfs) == pid,
+                "Supervisor identity changed during inspection. Retry the switch.",
+            )
+            save(retirement, {str(p): processes[p][3] for p in family})
+            print(
+                f"Stopping previous pilot PID {pid} and its workers. Inputs and attempt directories are retained.",
+                flush=True,
+            )
+            os.killpg(pid, signal.SIGTERM)
+            for child in family:
+                # Some container workers start a separate process group or session.
+                info = process_info(procfs / str(child))
+                if info and info[1] != pid and info[3] == processes[child][3]:
+                    try:
+                        os.kill(child, signal.SIGTERM)
+                    except ProcessLookupError:
+                        pass
+        if retirement.is_file():
+            recorded = read(retirement)
+            until = time.monotonic() + 45
+            while True:
+                alive = any(
+                    (info := process_info(procfs / pid)) and info[3] == start
+                    for pid, start in recorded.items()
+                )
+                if not alive and not active(lock):
+                    break
+                require(
+                    time.monotonic() < until,
+                    "Previous pilot is still exiting. Run switch-pilot again to continue waiting.",
+                )
+                time.sleep(0.25)
+            retirement.unlink()
+        launch(exp, cfg, None)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Night Owls fMRIPrep precision experiment")
     parser.add_argument(
@@ -116,6 +230,7 @@ def main(argv=None):
             "run",
             "launch",
             "resume",
+            "switch-pilot",
             "status",
             "log",
             "summarize",
@@ -149,6 +264,9 @@ def main(argv=None):
         print(read(f)["log"])
     elif args.command in {"launch", "resume"}:
         launch(exp, args.config.resolve(), args.only)
+    elif args.command == "switch-pilot":
+        require(not args.only, "switch-pilot starts the complete configured pilot")
+        switch_pilot(exp, args.config.resolve())
     elif args.command in {"preflight", "run"}:
         inherited = os.environ.pop("NOSC_INHERITED_LOCK", None)
         lock = os.fdopen(int(inherited), "r+") if inherited else acquire(ROOT / ".nosc/runner.lock")
@@ -225,6 +343,8 @@ def main(argv=None):
 if __name__ == "__main__":
     try:
         sys.exit(main())
+    except BrokenPipeError:
+        sys.exit(0)
     except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as err:
         print(f"Night Owls: {err}", file=sys.stderr)
         sys.exit(1)

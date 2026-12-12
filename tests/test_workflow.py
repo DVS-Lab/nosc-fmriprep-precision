@@ -91,7 +91,14 @@ class PlanTests(TempTest):
                 self.assertEqual("medic" in cmd, i == "G")
                 self.assertEqual("--me-output-echos" in cmd, level == "full")
                 self.assertTrue({"unbiased", "mcflirt", "T1w", "fmap-jacobian"} <= set(cmd))
-                self.assertFalse({"--boldref", "--fs-no-reconall", "--session-label"} & set(cmd))
+                self.assertFalse({"--boldref", "--fs-subjects-dir", "--session-label"} & set(cmd))
+                self.assertIn("--fs-no-reconall", cmd)
+                self.assertEqual(cmd[cmd.index("--force") + 1], "bbr")
+        self.assertIn("--fs-no-reconall", fmriprep_args(self.c, "103", "anatomy"))
+        legacy = self.c.copy()
+        legacy.pop("registration")
+        self.assertIn("--fs-subjects-dir", fmriprep_args(validate(legacy), "103", "anatomy"))
+        self.assertNotEqual(signature(legacy), signature(self.c))
         self.assertEqual([v["id"] for v in self.c["conditions"]], list("ADEFBCG"))
         self.assertEqual(len(runs(self.p)), 8)
         self.assertEqual(self.p["holdout_session"], "02")
@@ -125,7 +132,9 @@ class PlanTests(TempTest):
 
     def test_resource_headroom(self):
         r = self.c["resources"]
-        self.assertEqual(slots(r, {"cpus": 32, "available_gib": 80, "load": 5}, 0), 1)
+        self.assertEqual(slots(r, {"cpus": 128, "available_gib": 168, "load": 3.42}, 0), 4)
+        self.assertEqual(slots(r, {"cpus": 48, "available_gib": 80, "load": 5}, 0), 1)
+        self.assertEqual(slots(r, {"cpus": 128, "available_gib": 168, "load": 3.42}, 4), 0)
         self.assertEqual(slots(r, {"cpus": 32, "available_gib": 29, "load": 5}, 0), 0)
         self.assertEqual(slots(r, {"cpus": 32, "available_gib": 80, "load": 27}, 0), 0)
 

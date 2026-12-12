@@ -250,7 +250,7 @@ def plot1(by_cond, p, motions, brain, boundary, dest, conditions):
             ax.set_xlabel(k.replace("sub-" + p["subject"] + "_", ""), fontsize=7)
             ax.set_xticks([])
             ax.set_yticks([])
-    fig.suptitle("Held-out individual run references with cortical boundary contours", fontsize=12)
+    fig.suptitle("Held-out run references with T1w gray–white boundary contours", fontsize=12)
     save_figure(fig, dest, ["png", "pdf"])
     plt.close(fig)
 
@@ -380,6 +380,16 @@ def render(root, base, c, states):
                 base / ("figure1-sub-" + p["subject"]),
                 [i["id"] for i in c["conditions"]],
             )
+    if c.get("registration", "freesurfer-bbr") == "fsl-bbr":
+        registration_method = (
+            "All conditions use FSL FLIRT boundary-based registration to a shared anatomical reference. "
+            "Boundary QC uses gray–white contacts in the common T1w tissue segmentation. "
+            "Regional orbitofrontal and ventral temporal QC is deferred because this pilot omits cortical parcellation. "
+        )
+    else:
+        registration_method = (
+            "All conditions use FreeSurfer bbregister and one cortical reconstruction per participant. "
+        )
     text = [
         "# Night Owls precision imaging",
         "",
@@ -387,8 +397,8 @@ def render(root, base, c, states):
         "",
         "The prespecified experiment compares dynamic MEDIC reference construction and run-level versus subject-level BOLD registration "
         "in fMRIPrep 26.0.0rc1 using the prespecified subset of OpenNeuro ds006707 v1.1.3. "
-        "All configurations use one FreeSurfer reconstruction and anatomical reference per participant. "
-        "The selected anatomical sessions are "
+        + registration_method
+        + "The selected anatomical sessions are "
         + ", ".join(
             "sub-" + p["subject"] + " (" + ", ".join(p["anatomical_sessions"]) + ")"
             for p in c["participants"]

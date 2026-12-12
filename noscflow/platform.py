@@ -139,8 +139,6 @@ def fmriprep_args(c, sub, stage, cond=None, cache=False):
         "unbiased",
         "--fs-license-file",
         "/opt/fs-license.txt",
-        "--fs-subjects-dir",
-        "/fs",
         "--output-spaces",
         "T1w",
         "--nprocs",
@@ -159,6 +157,10 @@ def fmriprep_args(c, sub, stage, cond=None, cache=False):
         "-w",
         "/work",
     ]
+    if c.get("registration", "freesurfer-bbr") == "fsl-bbr":
+        argv.append("--fs-no-reconall")
+    else:
+        argv += ["--fs-subjects-dir", "/fs"]
     if stage == "anatomy":
         return [*argv, "--anat-only"]
     argv += ["--derivatives", "anat=/anat"]
@@ -294,7 +296,8 @@ def host_check(c, private, raw_gib):
     log = private / "preflight.log"
     binds = [(private, "/check", "rw"), (p["scratch"], "/scratchcheck", "rw"), (private, "/work", "rw")]
     print("Checking software and mounts inside the fMRIPrep image", flush=True)
-    invoke(apptainer(c, "exec", binds, container_check_args("environment")), log)
+    registration = c.get("registration", "freesurfer-bbr")
+    invoke(apptainer(c, "exec", binds, container_check_args("environment", registration)), log)
     software = read(private / "environment.json")
     require(software["fmriprep"] == VERSION, f"Expected {VERSION}, found {software['fmriprep']}")
     software.update(

@@ -41,14 +41,25 @@ Paste the block in a Bash-compatible shell. It checks the existing checkout's or
 | Private scratch | `/ZPOOL/data/scratch/nosc-fmriprep-precision` |
 | Host programs | Git, Apptainer, GNU cp and Python 3.9+ with NumPy, SciPy, nibabel and Matplotlib |
 | Network for uncached inputs | Public GitHub metadata and versioned OpenNeuro S3 objects |
-| Heavy-job budget | One job, four CPUs, two OpenMP threads, 22 GiB RAM |
-| Headroom | Two CPUs, 8 GiB RAM, 30 GiB free disk per filesystem |
+| Heavy-job budget | Up to four concurrent jobs, 24 CPUs and 32 GiB per job, four OpenMP threads per node |
+| Headroom | Eight CPUs, 24 GiB available RAM, 30 GiB free disk per filesystem |
 
 The setup script can install the four host QC libraries into a project virtual environment. Set `NOSC_PYTHON` before setup to choose a particular interpreter. fMRIPrep, FreeSurfer, Warpkit and SDCflows run inside the specified image. The read-only TemplateFlow bind must resolve its cached files within the container. Preflight names any missing required asset. The private run and scratch trees grow beyond the raw subset size, particularly with multiple full conditions and retained work directories.
 
 The preset in [config/pilot.json](config/pilot.json) lists the candidate lab data and anatomy roots. To change paths, resource budgets or an explicit future selection, copy the preset to `config/local-linux2.json`, edit that copy, and append `--config config/local-linux2.json` to **each** `./nosc` command. An alternate selection produces its own state and receipts. Rerun `preflight` and `summarize` for the intended configuration before reviewing public outputs.
 
 ## Check progress and recover
+
+For the OHBM pilot, the shared volumetric anatomy and all A–G configurations use `--fs-no-reconall`. Functional registration uses `mri_coreg` initialization and FSL FLIRT BBR. `mri_robust_template` can still appear while the two T1w scans are aligned. Each functional stage checks that the anatomical transform records FLIRT. The preset can schedule up to 96 CPUs across independent jobs, subject to load, memory and cgroup limits. Shared anatomy, the one-run smoke test and baseline A precede the parallel reference comparisons.
+
+To switch a running checkout from the earlier reconstruction preset, run the following block. It terminates the verified older supervisor for this project and configuration, retains the inputs and previous attempts, and starts a new generation. The new anatomy stage uses both T1w scans. The data stage verifies the existing source payloads.
+
+```bash
+cd /ZPOOL/data/projects/nosc-fmriprep-precision
+git pull --ff-only origin main && ./nosc switch-pilot && ./nosc status
+```
+
+To see the current stages and recent supervisor output, use the following commands.
 
 ```bash
 cd /ZPOOL/data/projects/nosc-fmriprep-precision

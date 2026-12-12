@@ -28,17 +28,40 @@ class ReleaseParser(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             license_file = Path(tmp) / "license.txt"
             license_file.touch()
+            anat = fmriprep_args(c, "103", "anatomy")
+            anat[0] = tmp
+            anat[anat.index("--fs-license-file") + 1] = str(license_file)
+            self.assertFalse(parser.parse_args(anat).run_reconall)
             for cond in c["conditions"]:
                 for level in ("minimal", "full"):
                     argv = fmriprep_args(c, "103", level, cond, cache=True)
                     argv[0] = tmp
                     argv[argv.index("--fs-license-file") + 1] = str(license_file)
                     options = parser.parse_args(argv)
+                    self.assertFalse(options.run_reconall)
+                    self.assertIn("bbr", options.force)
                     self.assertEqual(
                         options.derivatives, {"anat": Path("/anat"), "prior": Path("/prior")}
                     )
                     self.assertEqual(options.bold_coreg_level, cond["coreg"])
                     self.assertEqual(options.level, level)
+
+    def test_registration_graph_uses_flirt_and_tissue_segmentation(self):
+        from fmriprep.workflows.bold.registration import init_bold_reg_wf
+
+        wf = init_bold_reg_wf(
+            freesurfer=False,
+            use_bbr=True,
+            bold2anat_dof=6,
+            bold2anat_init="t1w",
+            mem_gb=1,
+            omp_nthreads=4,
+        )
+        fsl = wf.get_node("fsl_bbr_wf")
+        self.assertEqual(fsl.get_node("wm_mask").inputs.label, 2)
+        self.assertEqual(fsl.get_node("flt_bbr").inputs.cost_func, "bbr")
+        self.assertEqual(fsl.get_node("metadata").inputs.in1["GeneratedBy"][0]["Name"], "flirt")
+        self.assertIs(fsl.get_node("outputnode").inputs.fallback, False)
 
 
 @unittest.skipUnless(importlib.util.find_spec("nitransforms"), "optional release-matched NiTransforms")

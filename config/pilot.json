@@ -96,6 +96,7 @@
     "C"
   ],
   "baseline": "A",
+  "registration": "fsl-bbr",
   "sbref": true,
   "random_seed": 5071,
   "paths": {
@@ -116,12 +117,12 @@
     ]
   },
   "resources": {
-    "jobs": 1,
-    "cpus": 4,
-    "omp": 2,
-    "memory_gib": 22,
-    "reserve_cpus": 2,
-    "reserve_gib": 8,
+    "jobs": 4,
+    "cpus": 24,
+    "omp": 4,
+    "memory_gib": 32,
+    "reserve_cpus": 8,
+    "reserve_gib": 24,
     "free_disk_gib": 30,
     "poll_seconds": 60
   },
