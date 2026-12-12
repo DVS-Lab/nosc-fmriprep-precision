@@ -39,6 +39,12 @@ tail -n 40 -F "$(./nosc cohort log)"
 
 **The cohort automatically clears verified scratch.** A successful minimal job waits for spatial QC, and a successful full job waits for temporal QC. The runner checks its own generation and downstream receipts and archives diagnostic logs before clearing intermediates. It leaves the pilot, active or failed attempts, project `work/`, sources, BIDS views, derivatives and QC intact. `./nosc cohort scratch` is a read-only inspection. See the [cleanup rules and space estimates](docs/cohort.md#automatic-scratch-cleanup).
 
+### Fetch images while waiting for memory
+
+If the cohort reports zero active jobs and a memory wait after preflight, run `./nosc cohort prefetch` in the **cohort** checkout. This optional detached helper streams up to four missing NIfTI files at once, starting with T1w images. It leaves existing and pilot files for the normal workflow. It checks the pinned annex identifiers and publishes verified files without replacing existing paths. At the first observation of a running cohort job it yields to the supervisor. A skipped launch is normal if the cohort has already started. Use `tail -n 15 "$(./nosc cohort prefetch --log)"` to inspect the separate log after launch.
+
+Prefetch pauses new batches below 40 GiB available memory, below 704 GiB free disk or under CPU pressure with the default settings. It runs at reduced CPU priority. It creates no job completion receipts and leaves fMRIPrep admission limits unchanged. The supervisor checks all payloads again during acquisition.
+
 ## Eight-run regression pilot
 
 The checked-in selection contains participant 103, two T1w scans and eight four-echo task runs, split evenly between MID and Shared Reward. Session 01 contributes to the shared BOLD template. Session 02 supplies the intensity-held-out runs. The selected inputs total 8.03 GiB. The pinned inventory has four participants, 47 acquired sessions, 45 sessions with BOLD and 203 runs. [Selection](manifests/selection.tsv) · [Session inventory](manifests/sessions.tsv) · [Snapshot](manifests/snapshot.json) · [OpenNeuro v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3)

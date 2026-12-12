@@ -20,6 +20,10 @@ export MPLCONFIGDIR="$PWD/.nosc/mpl"
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
 if [[ ${1:-} == cohort ]]; then
     shift
+    if [[ ${1:-} == prefetch ]]; then
+        shift
+        exec "$py" code/prefetch.py "$@"
+    fi
     exec "$py" -m noscflow.cli "$@" --config config/cohort.json
 fi
 exec "$py" -m noscflow.cli "$@"
