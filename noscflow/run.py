@@ -186,6 +186,43 @@ class FunctionalCacheError(RuntimeError):
     """A projected functional derivative could not be consumed as expected."""
 
 
+def verify_frame_zero(src, out, kind):
+    """Check one fslroi extraction against the original first volume."""
+    require(kind in {"fieldmap", "magnitude"}, "Unknown G extraction type")
+    label = f"G {kind} frame-zero"
+    grid = src.shape[:3]
+    require(
+        len(src.shape) == 4 and src.shape[3] > 0 and out.shape in (grid, grid + (1,)),
+        f"{label} shape mismatch: {src.shape} -> {out.shape}",
+    )
+    require(np.allclose(out.affine, src.affine, atol=1e-4, rtol=0), f"{label} affine mismatch")
+    expected = np.asarray(src.dataobj[..., 0])
+    actual = np.asarray(out.dataobj).reshape(grid)
+    require(np.isfinite(expected).all() and np.isfinite(actual).all(), f"{label} nonfinite values")
+    if np.array_equal(actual, expected):
+        return
+
+    # Warpkit stores Hz as scaled uint16. FSL can round the product before
+    # adding the intercept, losing relative precision near zero. Reproduce
+    # the two possible float32 decodings without loading the other volumes.
+    slope = getattr(src.dataobj, "slope", 1.0)
+    intercept = getattr(src.dataobj, "inter", 0.0)
+    if (
+        kind == "fieldmap"
+        and src.get_data_dtype().type == np.uint16
+        and actual.dtype.type == np.float32
+        and (slope, intercept) != (1.0, 0.0)
+    ):
+        codes = np.rint((expected.astype(np.float64) - intercept) / slope)
+        require(np.array_equal(codes * slope + intercept, expected), f"{label} scaling mismatch")
+        separate = codes.astype(np.float32) * np.float32(slope) + np.float32(intercept)
+        # Vectorized and scalar instructions can round differently in one image.
+        if np.all((actual == separate) | (actual == expected.astype(np.float32))):
+            return
+    delta = np.max(np.abs(expected.astype(np.float64) - actual))
+    raise ValueError(f"{label} value mismatch (max absolute difference {delta:.9g})")
+
+
 class Experiment:
     def __init__(self, c, lock_fd=None):
         self.c = c
@@ -626,12 +663,7 @@ class Experiment:
                     if suffix == "fieldmap"
                     else source / r.folder / (r.prefix + "_echo-1_part-mag_bold.nii.gz")
                 )
-                require(
-                    out.shape[:3] == src.shape[:3]
-                    and np.allclose(out.affine, src.affine, atol=1e-4)
-                    and np.allclose(np.squeeze(np.asanyarray(out.dataobj)), src.dataobj[..., 0]),
-                    "G frame-zero extraction mismatch",
-                )
+                verify_frame_zero(src, out, suffix)
             targets = []
             for file in sorted(d.glob(r.prefix + "_echo-*_part-mag_bold.json")):
                 md = read(file)

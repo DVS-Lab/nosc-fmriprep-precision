@@ -16,6 +16,7 @@ from .config import (
     checksum,
     execution_token,
     holdouts,
+    public_root,
     read,
     require,
     runs,
@@ -307,6 +308,45 @@ def switch_pilot(exp, cfg, procfs=Path("/proc")):
         launch(exp, cfg, None)
 
 
+def run_jobs(exp, only):
+    """Schedule under the caller's runner lock after preflight and any verified imports."""
+    c = exp.c
+    jobs = selected_jobs(exp.jobs, only)
+
+    def refresh():
+        try:
+            summarize(exp)
+        except Exception as exc:
+            if "report.lock" not in str(exc):
+                print(
+                    f"Incremental report failed: {exc}. Processing continues.",
+                    file=sys.stderr,
+                )
+
+    governor = Governor(exp) if "cohort" in c else None
+    # Keep one incremental report in progress and at most one queued.
+    # Rendering a large cohort must not stall admission or telemetry.
+    with ThreadPoolExecutor(max_workers=1) as reports:
+        latest = None
+
+        def request_refresh():
+            nonlocal latest
+            if latest is None or latest.done() or latest.running():
+                latest = reports.submit(refresh)
+
+        ok = schedule(
+            exp.base,
+            jobs,
+            exp.token,
+            exp,
+            c["resources"],
+            request_refresh if governor else refresh,
+            governor=governor,
+        )
+    summarize(exp)
+    return 0 if ok else 1
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Night Owls fMRIPrep precision experiment")
     parser.add_argument(
@@ -339,6 +379,40 @@ def main(argv=None):
     args = parser.parse_args(argv)
     c = validate(read(args.config))
     exp = Experiment(c)
+    # A new verification version may wait for hours on the old runner.
+    # Keep monitoring the active study until its receipts have transferred.
+    launch_file = exp.base / "launch.json"
+    if "cohort" in c:
+        original = "0fa5c2987aea3ce6"
+        previous = ROOT / ".nosc" / original
+        record = read(launch_file) if launch_file.is_file() else {}
+        waiting = record.get("waiting_for") == original
+        monitor = args.command in {"status", "utilization", "tune"} or (
+            args.command == "log" and (args.job or not record)
+        )
+        if (
+            monitor
+            and exp.sig != original
+            and (
+                waiting
+                or (
+                    not record
+                    and not (exp.base / "software.json").exists()
+                    and (previous / "software.json").is_file()
+                    and read(previous / "config.json") == c
+                )
+            )
+        ):
+            if args.command != "log":
+                if waiting:
+                    state = "queued" if active(exp.base / "recovery.lock") else "stopped"
+                    print(f"G recovery {state}. Log {record['log']}")
+                print(f"Showing source cohort {original}.")
+            exp.sig, exp.base, exp.public = original, previous, public_root(c, original)
+        if args.command in {"launch", "resume", "preflight", "run"}:
+            require(
+                not waiting, "G recovery has not transferred the source cohort yet. Check its log."
+            )
     updates = {key: getattr(args, key) for key in LIMITS if getattr(args, key) is not None}
     require(not updates or args.command == "tune", "Use tune for admission limits")
     if args.command in {"utilization", "tune"}:
@@ -393,40 +467,7 @@ def main(argv=None):
             exp.lock_fd = lock.fileno()
             exp.preflight()
             if args.command == "run":
-                jobs = selected_jobs(exp.jobs, args.only)
-
-                def refresh():
-                    try:
-                        summarize(exp)
-                    except Exception as exc:
-                        if "report.lock" not in str(exc):
-                            print(
-                                f"Incremental report failed: {exc}. Processing continues.",
-                                file=sys.stderr,
-                            )
-
-                governor = Governor(exp) if "cohort" in c else None
-                # Keep one incremental report in progress and at most one queued.
-                # Rendering a large cohort must not stall admission or telemetry.
-                with ThreadPoolExecutor(max_workers=1) as reports:
-                    latest = None
-
-                    def request_refresh():
-                        nonlocal latest
-                        if latest is None or latest.done() or latest.running():
-                            latest = reports.submit(refresh)
-
-                    ok = schedule(
-                        exp.base,
-                        jobs,
-                        exp.token,
-                        exp,
-                        c["resources"],
-                        request_refresh if governor else refresh,
-                        governor=governor,
-                    )
-                summarize(exp)
-                return 0 if ok else 1
+                return run_jobs(exp, args.only)
     elif args.command == "summarize":
         require(soft.is_file(), "Run Linux2 preflight first")
         n = summarize(exp)

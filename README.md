@@ -4,6 +4,18 @@ This experiment compares four ways to build a distortion-corrected BOLD registra
 
 The [full cohort](config/cohort.json) acquires all 203 four-echo functional runs and 44 T1w images from [ds006707 v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3). The matched A–G analysis retains 201 runs across all four participants and all 45 functional visits. The [frozen run table](manifests/cohort-runs.tsv) records the two exceptions and the 56 held-out runs. No comparative outcomes informed the selection.
 
+## Recover the December 12 cohort's static condition
+
+If cohort `0fa5c2987aea3ce6` reported `G frame-zero extraction mismatch` for all 201 runs, use this block once in its Linux2 checkout. The detached recovery waits for the existing supervisor to finish. Leave the pilot and running jobs alone.
+
+```bash
+cd /ZPOOL/data/projects/nosc-fmriprep-precision-cohort &&
+git pull --ff-only origin main &&
+./nosc cohort recover-g --queue
+```
+
+Use `./nosc cohort recover-g --check` for a read-only test of the saved fieldmaps. The queue command includes that test. After queuing, use `./nosc cohort status` and `tail -n 20 "$(./nosc cohort log)"`. The queue keeps monitoring the original jobs until it has reverified and imported their completed receipts. [How the recovery protects existing results](docs/cohort.md#static-fieldmap-recovery)
+
 ## Launch the cohort alongside the pilot
 
 Leave the original pilot checkout and its supervisor alone. On Linux2, create a sibling checkout **once**. This block stops if the new directory already exists. The detached supervisor checks the image and frozen catalog, then starts acquisition and processing. Extra capacity is shared with the active pilot.

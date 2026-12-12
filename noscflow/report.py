@@ -538,6 +538,18 @@ def render(root, base, c, states):
         "",
     ]
     if cohort:
+        imports = [
+            state["imported_from"]
+            for state in states.values()
+            if state["status"] == "completed" and "imported_from" in state
+        ]
+        if imports:
+            first = imports[0]
+            text[4] += (
+                f" Reverified {len(imports)} non-G jobs from cohort `{first['signature']}` "
+                f"(workflow `{first['workflow_commit'][:12]}`). "
+                "G uses a corrected check for float32 decoding of scaled fieldmaps."
+            )
         text[4] += (
             " Session holdouts by participant were "
             + ", ".join(
