@@ -4,6 +4,20 @@ This experiment compares four ways to build a distortion-corrected BOLD registra
 
 The [full cohort](config/cohort.json) acquires all 203 four-echo functional runs and 44 T1w images from [ds006707 v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3). The matched A–G analysis retains 201 runs across all four participants and all 45 functional visits. The [frozen run table](manifests/cohort-runs.tsv) records the two exceptions and the 56 held-out runs. No comparative outcomes informed the selection.
 
+## Rerun the spatial comparison with verified magnitude references
+
+Use a new sibling checkout for this analysis. Leave the original cohort, queued G recovery and Shared Reward jobs at their existing revisions. The original cohort commands retain the original lookup for reproducibility. The dedicated rerun applies the [SBRef selection and source checks](docs/sbref.md) across all 201 eligible runs.
+
+```bash
+cd /ZPOOL/data/projects &&
+git clone --depth 1 https://github.com/DVS-Lab/nosc-fmriprep-precision.git nosc-sbref &&
+cd nosc-sbref &&
+./code/setup-linux2 &&
+./nosc sbref launch
+```
+
+The supervisor detaches. Run `./nosc sbref status`, `tail -n 20 "$(./nosc sbref log)"` and `./nosc sbref results` in the new directory. To restart an interrupted rerun use `./nosc sbref resume`.
+
 ## Shared Reward task maps
 
 [Run the Shared Reward analysis](docs/sharedreward.md) from a separate checkout. It uses the original Night Owls first-level FEAT model and checks within-person task-map reproducibility across visits as verified full outputs arrive. Keep a cohort waiting for G recovery at its current revision.

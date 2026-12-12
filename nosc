@@ -18,6 +18,10 @@ export PYTHONUNBUFFERED=1
 export MPLBACKEND=Agg
 export MPLCONFIGDIR="$PWD/.nosc/mpl"
 export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+if [[ ${1:-} == sbref ]]; then
+    shift
+    exec "$py" -m analysis.sbref "$@"
+fi
 if [[ ${1:-} == cohort ]]; then
     shift
     if [[ ${1:-} == recover-g ]]; then
