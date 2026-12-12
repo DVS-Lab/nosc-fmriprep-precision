@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 
+from analysis.fit_resources import FEAT_RAM_GIB, record_software, result_id
 from analysis.sbref.runner import config
 from analysis.sharedreward.inputs import digest
 from analysis.sharedreward.jobs import fsl, identity
@@ -24,6 +25,7 @@ from . import inputs, jobs, report
 
 HOME = ROOT / ".nosc/l1stats"
 LOCK = HOME / "runner.lock"
+RAM_GIB = {"mean": 2, "project": 2, "fit": FEAT_RAM_GIB, "combine": 12}
 
 
 def software(series):
@@ -52,33 +54,33 @@ def admission(queue, rows, active, info, free, limit, first):
     """Keep a lightweight lane available, including while the first FEAT fit runs."""
     active = list(active)
 
-    def cost(j):
-        return 2 if j.kind == "mean" or rows[j.name]["native"] else 12
-
     result = []
     ram = info["available_gib"] - 24
     cpu = min(info["cpus"] - 16 - info["load"], info["cpus"] - 16 - len(active))
     disk = free - 800
-    heavy = sum(cost(j) > 2 for j in active)
-    light = len(active) - heavy
+    fits = sum(rows[j.name]["work"] in {"combine", "fit"} for j in active)
+    light = len(active) - fits
     primary_pending = any(j.kind == "primary" for j in [*active, *queue])
     for j in queue:
         if j.kind == "sensitivity" and primary_pending:
             continue
-        weight = cost(j)
-        if cpu < 1 or ram < weight or disk < weight:
+        work = rows[j.name]["work"]
+        is_fit = work in {"combine", "fit"}
+        ram_gib = RAM_GIB[work]
+        disk_gib = 12 if is_fit else 2
+        if cpu < 1 or ram < ram_gib or disk < disk_gib:
             continue
-        if weight == 2:
+        if is_fit:
+            if fits >= (1 if first else limit):
+                continue
+            fits += 1
+        else:
             if light >= 2:
                 continue
             light += 1
-        else:
-            if heavy >= (1 if first else limit):
-                continue
-            heavy += 1
         cpu -= 1
-        ram -= weight
-        disk -= weight
+        ram -= ram_gib
+        disk -= disk_gib
         result.append(j)
     return result
 
@@ -151,7 +153,7 @@ def supervise(base, output, roots, sw, tasks, args, fd):
         os.nice(10)
     except PermissionError:
         pass
-    save(base / "software.json", sw)
+    record_software(base, sw)
     failed = {}
     first = True
     last_report = None
@@ -215,7 +217,15 @@ def supervise(base, output, roots, sw, tasks, args, fd):
                     queue.remove(j)
                     print("Starting", j.name, flush=True)
                     future = pool.submit(
-                        jobs.evaluate, base, ctx, j, args.series, sw["fsl"]["feat"], fd, True
+                        jobs.evaluate,
+                        base,
+                        ctx,
+                        j,
+                        args.series,
+                        sw["fsl"]["feat"],
+                        fd,
+                        True,
+                        admitted=rows[j.name]["work"],
                     )
                     active[future] = j
                 if (
@@ -347,7 +357,7 @@ def main():
     roots = tuple(Path(os.environ[k]).resolve() for k in ("NOSC_COHORT_ROOT", "NOSC_SBREF_ROOT"))
     require(ROOT.resolve() not in roots, "Use a separate checkout for L1stats")
     sw = software(args.series)
-    base = HOME / digest(sw)[:16]
+    base = HOME / result_id(sw)[:16]
     output = base / ("qc-both" if args.mid else "qc-sharedreward")
     if args.sensitivity:
         output = output.with_name(output.name + "-sensitivity")

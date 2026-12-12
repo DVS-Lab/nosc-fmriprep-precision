@@ -102,13 +102,14 @@ def dependency(state):
     return dict(token=state["token"], product=state["product"], stamps=state["outputs"])
 
 
-def native(base, task, data, echoes, feat, fd, execute):
+def native(base, task, data, echoes, feat, fd, execute, admitted):
     # The parent directory binds software and signal choice. Native stages
     # deliberately exclude the availability and content of registration chains.
     if task.kind == "mean":
-        return stage(
+        state = stage(
             base, task.name, [data], lambda d: artifacts(images.native_mean(d, data)), execute
         )
+        return state, "mean"
     sources = [data, task.kind]
     bold = data["echo2"]
     if echoes is not None:
@@ -117,10 +118,10 @@ def native(base, task, data, echoes, feat, fd, execute):
             task.prefix + ".optcom",
             [data, echoes],
             lambda d: artifacts(images.combine(d, data, echoes, fd)),
-            execute,
+            execute and admitted in (None, "combine"),
         )
         if not combined:
-            return None
+            return None, "combine"
         bold = combined["product"]["bold"]
         sources.append(dependency(combined))
 
@@ -140,10 +141,10 @@ def native(base, task, data, echoes, feat, fd, execute):
             acompcor=task.kind == "sensitivity",
         )
 
-    return stage(base, task.name, sources, fit, execute)
+    return stage(base, task.name, sources, fit, execute), "fit"
 
 
-def evaluate(base, ctx, task, series, feat=None, fd=None, execute=False):
+def evaluate(base, ctx, task, series, feat=None, fd=None, execute=False, admitted=None):
     """Read or run a single native job plus whichever registrations are ready."""
     records, missing, errors = [], [], []
     result = dict(
@@ -155,6 +156,7 @@ def evaluate(base, ctx, task, series, feat=None, fd=None, execute=False):
         errors=errors,
         ready=False,
         diagnostic=None,
+        work=None,
     )
     try:
         data = inputs.resolve(ctx, task.prefix)
@@ -165,11 +167,17 @@ def evaluate(base, ctx, task, series, feat=None, fd=None, execute=False):
         missing.append(str(exc))
         return result
     try:
-        state = native(base, task, data, echoes, feat, fd, execute)
+        # If a receipt changed since admission, requeue any newly required work
+        # at its own cost before starting it.
+        state, work = native(
+            base, task, data, echoes, feat, fd, execute and admitted != "project", admitted
+        )
         if not state:
             result["ready"] = True
+            result["work"] = work
             return result
         result["native"] = True
+        result["work"] = "project"
         if task.kind != "mean":
             result["diagnostic"] = read(Path(state["attempt"]) / "design-qc.json")
         source = dependency(state)

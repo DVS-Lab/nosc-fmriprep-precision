@@ -13,6 +13,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from analysis.fit_resources import FEAT_RAM_GIB, record_software, result_id
 from noscflow.config import ROOT, atomic, read, require, save, timestamp
 from noscflow.dataset import tsv
 from noscflow.engine import acquire
@@ -42,7 +43,7 @@ def upstream_active(root):
 def capacity(jobs, info, free_gib):
     # Yield to the preprocessing study, including its 700 GiB disk reserve.
     cpu = int(info["cpus"] - info["load"] - 16)
-    memory = int((info["available_gib"] - 24) / 8)
+    memory = int((info["available_gib"] - 24) / FEAT_RAM_GIB)
     disk = int((free_gib - 800) / 8)
     return max(0, min(jobs, cpu, memory, disk))
 
@@ -124,8 +125,8 @@ def supervise(root, base, software, tasks, jobs, lock_fd):
         os.nice(10)
     except PermissionError:
         print("Host limits niceness changes. Keeping resource checks active.", flush=True)
-    model_id = digest(software)
-    save(base / "software.json", software)
+    model_id = result_id(software)
+    record_software(base, software)
     attempted = set()
     previous = None
     first = True
@@ -189,7 +190,7 @@ def supervise(root, base, software, tasks, jobs, lock_fd):
                 failures = 0 if future.result()["status"] == "completed" else failures + 1
 
 
-def launch(base, workers, model_id):
+def launch(base, workers, software_hash):
     with acquire(HOME / "runner.lock") as lock:
         log = base / "logs" / (timestamp() + ".log")
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -207,7 +208,7 @@ def launch(base, workers, model_id):
                 stdin=subprocess.DEVNULL,
                 stdout=out,
                 stderr=subprocess.STDOUT,
-                env={**os.environ, "SR_LOCK": str(lock.fileno()), "SR_ID": model_id},
+                env={**os.environ, "SR_LOCK": str(lock.fileno()), "SR_ID": software_hash},
                 pass_fds=(lock.fileno(),),
                 start_new_session=True,
             )
@@ -246,12 +247,12 @@ def main():
     require(root != ROOT, "Use a separate Shared Reward checkout to keep preprocessing unchanged.")
     installation = fsl()
     software = identity(installation)
-    model_id = digest(software)
+    model_id = result_id(software)
     base = HOME / model_id[:16]
     if args.command == "run":
         inherited = os.environ.pop("SR_LOCK", None)
         if inherited:
-            require(os.environ.pop("SR_ID") == model_id, "Model changed during launch")
+            require(os.environ.pop("SR_ID") == digest(software), "Model changed during launch")
         with (
             os.fdopen(int(inherited), "r+") if inherited else acquire(HOME / "runner.lock")
         ) as lock:
@@ -269,7 +270,7 @@ def main():
         require(
             ready or upstream_active(root) or records, "No verified full jobs or active cohort."
         )
-        launch(base, args.jobs, model_id)
+        launch(base, args.jobs, digest(software))
     return 0
 
 

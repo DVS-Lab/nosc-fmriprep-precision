@@ -14,7 +14,9 @@ from unittest.mock import patch
 import nibabel as nb
 import numpy as np
 
+from analysis.fit_resources import SCHEDULING_REVISIONS, record_software, result_id
 from analysis.sharedreward import model
+from analysis.sharedreward.inputs import digest
 from analysis.sharedreward.jobs import fsl
 from analysis.transfer import images, inputs, jobs, report, runner
 from noscflow.config import checksum, read, save
@@ -179,7 +181,7 @@ class TransferTests(unittest.TestCase):
 
     def test_admission(self):
         q = jobs.plan(True, True)
-        rows = {j.name: dict(native=False) for j in q}
+        rows = {j.name: dict(work="mean" if j.kind == "mean" else "combine") for j in q}
         info = dict(cpus=128, load=8, available_gib=30)
         self.assertEqual(
             [j.kind for j in runner.admission(q, rows, [], info, 11000, 2, False)], ["mean"] * 2
@@ -189,6 +191,70 @@ class TransferTests(unittest.TestCase):
         self.assertEqual(sum(j.kind == "primary" for j in a), 1)
         self.assertFalse(runner.admission(q, rows, [], info, 780, 2, True))
         self.assertFalse(any(j.kind == "sensitivity" for j in a))
+
+        fits = [j for j in q if j.kind == "primary"][:4]
+        for j in fits[1:]:
+            rows[j.name]["work"] = "fit"
+        info["available_gib"] = 28
+        self.assertEqual(runner.admission(fits, rows, [], info, 11000, 4, False), fits[1:3])
+        self.assertEqual(runner.admission(fits, rows, [], info, 812, 4, False), fits[1:2])
+        self.assertEqual(runner.admission(fits, rows, [], info, 11000, 4, True), fits[1:2])
+        self.assertFalse(runner.admission(fits[:2], rows, fits[2:], info, 11000, 2, False))
+
+    def test_fit_budget_requires_a_verified_combination(self):
+        j = jobs.Task(self.task.prefix, "primary", self.task.task, True)
+        sensitivity = jobs.Task(j.prefix, "sensitivity", j.task, True)
+        with patch.object(inputs, "resolve", return_value=self.data), patch.object(
+            inputs, "echoes", return_value=self.echoes
+        ), patch.object(images, "combine", side_effect=AssertionError), patch.object(
+            jobs.l1, "fit", side_effect=AssertionError
+        ):
+            self.assertEqual(jobs.evaluate(self.root, None, j, "echo2")["work"], "fit")
+            self.assertEqual(jobs.evaluate(self.root, None, j, "optcom")["work"], "combine")
+            combined = self.root / "combined.nii.gz"
+            combined.write_bytes(b"output")
+            jobs.stage(
+                self.root,
+                j.prefix + ".optcom",
+                [self.data, self.echoes],
+                lambda d: jobs.artifacts({"bold": str(combined)}),
+                True,
+            )
+            for task in [j, sensitivity]:
+                self.assertEqual(jobs.evaluate(self.root, None, task, "optcom")["work"], "fit")
+            projected = jobs.evaluate(
+                self.root, None, j, "optcom", execute=True, admitted="project"
+            )
+            self.assertEqual((projected["errors"], projected["work"]), ([], "fit"))
+            combined.unlink()
+            changed = jobs.evaluate(self.root, None, j, "optcom", execute=True, admitted="fit")
+            self.assertEqual(
+                (changed["errors"], changed["work"], changed["ready"]), ([], "combine", True)
+            )
+
+    def test_fit_budget_reuses_legacy_results_and_records_current_software(self):
+        with patch.object(runner, "fsl", return_value={"version": "6.0.7.18"}):
+            for sw in [runner.software("echo2"), runner.identity(runner.fsl())]:
+                files = sw["files"].copy()
+                for name, (current, original) in SCHEDULING_REVISIONS.items():
+                    if name in files:
+                        self.assertEqual(files[name], current)
+                        files[name] = original
+                previous = {**sw, "files": files}
+                self.assertEqual(result_id(sw), digest(previous))
+                different = {
+                    **sw,
+                    "files": {**sw["files"], "analysis/sharedreward/model.py": "new"},
+                }
+                self.assertNotEqual(result_id(different), digest(previous))
+                self.assertNotEqual(result_id({**sw, "fsl": "new"}), digest(previous))
+                changed = {**sw, "files": {**sw["files"], "analysis/sharedreward/runner.py": "new"}}
+                self.assertNotEqual(result_id(changed), digest(previous))
+                base = self.root / digest(previous)[:16]
+                record_software(base, previous)
+                record_software(base, sw)
+                self.assertEqual(read(base / "software.json"), sw)
+                self.assertEqual(read(base / "software" / (digest(previous) + ".json")), previous)
 
     def test_detached_relaunch_guard(self):
         home = self.root / "h"
