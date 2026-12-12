@@ -18,6 +18,8 @@ The same approved study inputs, common anatomy, original smoke receipt and unaff
 
 B minus A compares the first post-dummy field with the run mean. C minus A compares the early low-motion average with that mean. The first retained field can be later than acquired frame zero. A through F keep the dynamic correction design. This rerun does not start time-series resampling, static G recovery or task fitting. Original G, full and Shared Reward results remain separate from these corrected spatial estimates.
 
+A [separate L1stats analysis](l1stats.md) applies these corrected registrations to common run-space measurements and native task maps as soon as the corresponding stages verify.
+
 ## Inspecting progress
 
 ```bash

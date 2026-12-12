@@ -18,7 +18,20 @@ cd nosc-sbref &&
 
 The supervisor detaches. Run `./nosc sbref status`, `tail -n 20 "$(./nosc sbref log)"` and `./nosc sbref results` in the new directory. To restart an interrupted rerun use `./nosc sbref resume`.
 
-## Shared Reward task maps
+## Corrected registration comparisons and L1stats
+
+[Run the common-image analysis and L1stats](docs/l1stats.md) in a separate sibling checkout. It reads the original full-A native echoes and the corrected SBRef registrations, fits Shared Reward and optionally MID once per run and nuisance model, and applies A–F to the same images. It does not launch fMRIPrep.
+
+```bash
+cd /ZPOOL/data/projects &&
+git clone --depth 1 https://github.com/DVS-Lab/nosc-fmriprep-precision.git nosc-l1stats &&
+cd nosc-l1stats &&
+./l1stats launch --mid --sensitivity
+```
+
+Use `./l1stats status` and `./l1stats results` in the new checkout. The sensitivity model adds six aCompCor components after the primary motion and cosine model.
+
+## Original Shared Reward task maps
 
 [Run the Shared Reward analysis](docs/sharedreward.md) from a separate checkout. It uses the original Night Owls first-level FEAT model and checks within-person task-map reproducibility across visits as verified full outputs arrive. Keep a cohort waiting for G recovery at its current revision.
 
