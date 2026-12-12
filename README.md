@@ -4,6 +4,10 @@ This experiment compares four ways to build a distortion-corrected BOLD registra
 
 The [full cohort](config/cohort.json) acquires all 203 four-echo functional runs and 44 T1w images from [ds006707 v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3). The matched A–G analysis retains 201 runs across all four participants and all 45 functional visits. The [frozen run table](manifests/cohort-runs.tsv) records the two exceptions and the 56 held-out runs. No comparative outcomes informed the selection.
 
+## Shared Reward task maps
+
+[Run the Shared Reward analysis](docs/sharedreward.md) from a separate checkout. It uses the original Night Owls first-level FEAT model and checks within-person task-map reproducibility across visits as verified full outputs arrive. Keep a cohort waiting for G recovery at its current revision.
+
 ## Recover the December 12 cohort's static condition
 
 If cohort `0fa5c2987aea3ce6` reported `G frame-zero extraction mismatch` for all 201 runs, use this block once in its Linux2 checkout. The detached recovery waits for the existing supervisor to finish. Leave the pilot and running jobs alone.
