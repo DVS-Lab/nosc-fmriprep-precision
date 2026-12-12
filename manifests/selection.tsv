@@ -1,0 +1,9 @@
+run	role	shape	voxel_mm	orientation	ped	tr_s	readout_s	echo_times_s	anatomy_sessions
+sub-103_ses-01_task-mid_run-1	training	80x80x51x283	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-01_task-mid_run-2	training	80x80x51x283	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-01_task-sharedreward_run-1	training	80x80x51x265	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-01_task-sharedreward_run-2	training	80x80x51x265	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-02_task-mid_run-1	held-out	80x80x51x283	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-02_task-mid_run-2	held-out	80x80x51x283	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-02_task-sharedreward_run-1	held-out	80x80x51x265	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02
+sub-103_ses-02_task-sharedreward_run-2	held-out	80x80x51x265	2.700x2.700x2.970	LAS	j-	1.615	0.0193552	0.0138,0.03154,0.04928,0.06702	01,02

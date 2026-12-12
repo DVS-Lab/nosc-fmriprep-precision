@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")/.."
+lab=/ZPOOL/data/tools/anaconda/tug87422/envs/tedana-26.0.3/bin/python
+for py in "${NOSC_PYTHON:-}" .venv/bin/python "$lab" python3; do
+    if [[ -n "$py" ]] && "$py" -c 'import sys,numpy,scipy,nibabel,matplotlib; assert sys.version_info >= (3,9)' 2>/dev/null; then
+        printf 'Workflow Python %s\n' "$py"
+        mkdir -p .nosc
+        "$py" -c 'import sys; print(sys.executable)' > .nosc/python-path
+        exit 0
+    fi
+done
+py=python3
+[[ -x "$lab" ]] && py=$lab
+[[ -n "${NOSC_PYTHON:-}" ]] && py=$NOSC_PYTHON
+"$py" -c 'import sys; assert (3,9) <= sys.version_info < (3,14), "Set NOSC_PYTHON to Python 3.9–3.13 with the QC dependencies"'
+printf 'Installing only host QC libraries in the project virtual environment\n'
+"$py" -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+mkdir -p .nosc
+.venv/bin/python -c 'import sys,numpy,scipy,nibabel,matplotlib; print(sys.executable)' > .nosc/python-path

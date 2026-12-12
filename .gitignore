@@ -221,3 +221,47 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private acquisition, imaging, execution and review trees
+/.nosc/
+/bids_source/
+/bids/
+/derivatives/
+/work/
+/logs/
+/review/
+/config/local*.json
+*.nii
+*.nii.gz
+*.mgz
+*.gii
+*.simg
+*.sif
+*.h5
+*.log
+.DS_Store
+# Only named, generated review products are eligible for staging.
+/qc/*
+!/qc/report.md
+!/qc/metrics.tsv
+!/qc/pairs.tsv
+!/qc/contrasts.tsv
+!/qc/motion.tsv
+!/qc/jobs.tsv
+/figures/*
+!/figures/figure2.png
+!/figures/figure2.pdf
+/manifests/*
+!/manifests/inventory.tsv
+!/manifests/selection.tsv
+!/manifests/snapshot.json
+!/manifests/inputs.tsv
+!/manifests/software.json
+
+!/manifests/sessions.tsv
+sub-*_*.json
+*_scans.tsv
+/participants.tsv
+
+crash-*.pklz
+crash-*.txt

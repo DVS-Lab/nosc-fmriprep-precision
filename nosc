@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")"
+lab=/ZPOOL/data/tools/anaconda/tug87422/envs/tedana-26.0.3/bin/python
+if [[ -n "${NOSC_PYTHON:-}" ]]; then
+    py=$NOSC_PYTHON
+elif [[ -s .nosc/python-path ]]; then
+    IFS= read -r py < .nosc/python-path
+elif [[ -x "$lab" ]]; then
+    py=$lab
+elif [[ -x .venv/bin/python ]]; then
+    py=.venv/bin/python
+else
+    py=python3
+fi
+export PYTHONUNBUFFERED=1
+export MPLBACKEND=Agg
+export MPLCONFIGDIR="$PWD/.nosc/mpl"
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+exec "$py" -m noscflow.cli "$@"

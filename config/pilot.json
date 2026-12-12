@@ -1,0 +1,137 @@
+{
+  "name": "night-owls-methods-pilot",
+  "dataset": {
+    "accession": "ds006707",
+    "tag": "1.1.3",
+    "commit": "074006f84c14043d9065d03bca6a665e701e483b"
+  },
+  "participants": [
+    {
+      "subject": "103",
+      "anatomical_sessions": [
+        "01",
+        "02"
+      ],
+      "functional": [
+        {
+          "session": "01",
+          "task": "mid",
+          "runs": [
+            1,
+            2
+          ]
+        },
+        {
+          "session": "01",
+          "task": "sharedreward",
+          "runs": [
+            1,
+            2
+          ]
+        },
+        {
+          "session": "02",
+          "task": "mid",
+          "runs": [
+            1,
+            2
+          ]
+        },
+        {
+          "session": "02",
+          "task": "sharedreward",
+          "runs": [
+            1,
+            2
+          ]
+        }
+      ],
+      "holdout_session": "02"
+    }
+  ],
+  "conditions": [
+    {
+      "id": "A",
+      "reference": "mean-field",
+      "coreg": "run"
+    },
+    {
+      "id": "D",
+      "reference": "corrected-bold",
+      "coreg": "run"
+    },
+    {
+      "id": "E",
+      "reference": "mean-field",
+      "coreg": "subject"
+    },
+    {
+      "id": "F",
+      "reference": "corrected-bold",
+      "coreg": "subject"
+    },
+    {
+      "id": "B",
+      "reference": "first-field",
+      "coreg": "run"
+    },
+    {
+      "id": "C",
+      "reference": "early-field",
+      "coreg": "run"
+    },
+    {
+      "id": "G",
+      "reference": "static-first",
+      "coreg": "run"
+    }
+  ],
+  "full": [
+    "A",
+    "D",
+    "E",
+    "F",
+    "G",
+    "B",
+    "C"
+  ],
+  "baseline": "A",
+  "sbref": true,
+  "random_seed": 5071,
+  "paths": {
+    "container": "/ZPOOL/data/tools/fmriprep-26.0.0rc1.simg",
+    "license": "/ZPOOL/data/tools/licenses/fs_license.txt",
+    "templateflow": "/ZPOOL/data/tools/templateflow",
+    "scratch": "/ZPOOL/data/scratch/nosc-fmriprep-precision",
+    "sources": [
+      "/ZPOOL/data/projects/night-owls/bids",
+      "/ZPOOL/data/projects/night-owls",
+      "/ZPOOL/data/projects/ds006707",
+      "/ZPOOL/data/openneuro/ds006707",
+      "/ZPOOL/data/sourcedata/ds006707"
+    ],
+    "anatomical_candidates": [
+      "/ZPOOL/data/projects/night-owls/derivatives/anat-only",
+      "/ZPOOL/data/projects/night-owls/derivatives/fmriprep"
+    ]
+  },
+  "resources": {
+    "jobs": 1,
+    "cpus": 4,
+    "omp": 2,
+    "memory_gib": 22,
+    "reserve_cpus": 2,
+    "reserve_gib": 8,
+    "free_disk_gib": 30,
+    "poll_seconds": 60
+  },
+  "contrasts": [
+    "D-A",
+    "E-A",
+    "F-D",
+    "F-E",
+    "B-A",
+    "C-A",
+    "G-A"
+  ]
+}
