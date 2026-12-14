@@ -1,5 +1,7 @@
 # Night Owls fMRIPrep precision experiment
 
+[Final validation and Linux2 commands](docs/validation.md) cover read-only execution checks, matched anatomical alignment, functional repeatability, and the aCompCor comparison using existing derivatives.
+
 This experiment compares four ways to build a distortion-corrected BOLD registration reference and two registration targets in fMRIPrep 26.0.0rc1. A seventh condition reproduces the lab's static first-field workflow. Both presets use volumetric FSL BBR with `--fs-no-reconall`. [Protocol and QC definitions](docs/methods.md) · [Cohort design, resources and recovery](docs/cohort.md)
 
 The [full cohort](config/cohort.json) acquires all 203 four-echo functional runs and 44 T1w images from [ds006707 v1.1.3](https://openneuro.org/datasets/ds006707/versions/1.1.3). The matched A–G analysis retains 201 runs across all four participants and all 45 functional visits. The [frozen run table](manifests/cohort-runs.tsv) records the two exceptions and the 56 held-out runs. No comparative outcomes informed the selection.
