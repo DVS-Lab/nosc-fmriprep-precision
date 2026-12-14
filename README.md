@@ -1,5 +1,7 @@
 # Night Owls fMRIPrep precision experiment
 
+The [Mattoni retest replication](publication/retest/README.md) separates between-person variance, visit effects and paired-run variability in the archived reward data. The [matched registration analysis](docs/retest.md) reads the existing A–F task maps and evaluates the separate D versus G workflow where available.
+
 The [split-run follow-up](docs/split-reference.md) tests whether the effect of averaging 1 to 100 corrected BOLD volumes persists when registration and evaluation use different parts of each run. It reuses saved echoes and anatomy in a separate checkout.
 
 The [reviewed results and OHBM text](publication/README.md), [MEDIC reference figure](publication/boldref.png) and [illustrated report](publication/Night-Owls-validation.pdf) cover all 56 common-image comparisons and all 24 pairs per task. [Final validation and Linux2 commands](docs/validation.md) cover read-only execution checks, matched anatomical alignment, functional repeatability, and the aCompCor comparison using existing derivatives.
