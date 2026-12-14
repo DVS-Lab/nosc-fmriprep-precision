@@ -5,6 +5,7 @@ import os
 
 from analysis.transfer.report import CONDITIONS, CONTRASTS
 from noscflow.config import checksum, save
+from . import findings
 from .tables import aggregate, write
 
 TITLES = {
@@ -162,6 +163,13 @@ def narrative(summary, issues):
             "B uses the first retained field and C averages early low-motion fields. "
             "All six use dynamic distortion correction for the time series.",
             "",
+            "## Image and support checks",
+            "",
+            "On identical support across six references and six projected means, D minus A changed "
+            f"boundary rank by {label(take('alignment','mean','mean','matched_reference_rank'))} "
+            f"for reference images and {label(take('alignment','mean','mean','matched_mean_rank'))} "
+            "for fixed echo means. This secondary check uses the same gradient estimator in both cases.",
+            "",
             "## Absolute scores and paired changes",
             "",
             "MID denotes monetary incentive delay. Shared Reward contrasts compare reward with "
@@ -177,7 +185,11 @@ def narrative(summary, issues):
         ]
     )
     for r in summary:
-        if r["participant"] != "pooled" or r["region"] != "brain":
+        if (
+            r["participant"] != "pooled"
+            or r["region"] != "brain"
+            or r["analysis"].endswith("_all_runs")
+        ):
             continue
         if r["analysis"] == "maps" and r["metric"] not in ("coverage", "apparent_fwhm_mm"):
             continue
@@ -309,12 +321,17 @@ def figures(summary, out):
 
 def render(rows, out, issues, metadata):
     visits, summary = aggregate(rows)
+    index = lookup(summary)
+    findings.reconcile(index, out / "comparison-to-reviewed.tsv", issues)
     write(out / "observations.tsv", rows)
     write(out / "visits.tsv", visits)
     write(out / "summary.tsv", summary)
     write(out / "pooled.tsv", [r for r in summary if r["participant"] == "pooled"])
     save(out / "issues.json", issues)
-    (out / "report.md").write_text(narrative(summary, issues))
+    report = narrative(summary, issues)
+    if metadata.get("extended"):
+        report += findings.extended(index, metadata, out)
+    (out / "report.md").write_text(report)
     text = compact(summary)
     (out / "readout.txt").write_text(text)
     print(text)

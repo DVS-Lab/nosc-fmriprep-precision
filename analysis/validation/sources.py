@@ -95,7 +95,10 @@ def preprocess(base):
         product = state.get("product", {})
         for name in ("omitted", "unavailable_files", "echo2_unavailable"):
             if product.get(name):
-                omissions.setdefault(job.name, {})[name] = len(product[name])
+                value = product[name]
+                omissions.setdefault(job.name, {})[name] = (
+                    value if isinstance(value, int) else len(value)
+                )
     if base.name == sb.SOURCE:
         result["A-F and prerequisites"] = counts(
             {k: v for k, v in items.items() if not k.endswith("-G")}

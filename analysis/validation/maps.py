@@ -119,6 +119,12 @@ def smoothness(data, mask, mm=3):
 
 def gradient_rank(image, common, brain, boundary):
     """Normalize smoothing by support to avoid creating artificial dropout edges."""
+    result = boundary_scores(image, common, brain, boundary)
+    return float(result[1].mean()) if result is not None else None
+
+
+def boundary_scores(image, common, brain, boundary):
+    """Use one brain-wide percentile scale even when considering a local boundary."""
     points = ndi.binary_erosion(common)
     domain = points & ndi.binary_erosion(brain)
     edges = points & boundary
@@ -132,7 +138,7 @@ def gradient_rank(image, common, brain, boundary):
     if not np.ptp(reference):
         return None
     scores = np.searchsorted(reference, gradient[edges], side="right")
-    return float(scores.mean() / reference.size)
+    return edges, scores / reference.size
 
 
 def common_support(images, labels):
@@ -187,6 +193,7 @@ def alignment(rows, prefix, images, anat, registrations):
     }
     pulls = {c: pull_chain(reg["chain"]) for c, reg in registrations.items()}
     references = {}
+    ranks = {}
     all_support = common.copy() if common is not None else None
     for c, img in images.items():
         mask = img.support
@@ -197,7 +204,9 @@ def alignment(rows, prefix, images, anat, registrations):
                 ndi.binary_erosion(common)[boundary].mean()
             )
             score["matched_brain_coverage"][c] = float(common[brain].mean())
-            score["boundary_rank"][c] = gradient_rank(img.values, common, brain, boundary)
+            ranks[c] = boundary_scores(img.values, common, brain, boundary)
+            if ranks[c] is not None:
+                score["boundary_rank"][c] = float(ranks[c][1].mean())
         if c in pulls and "A" in pulls:
             score["distance_to_A_mm"][c] = displacement_mm(
                 pulls[c], pulls["A"], brain, anat.grid[1]
@@ -222,14 +231,38 @@ def alignment(rows, prefix, images, anat, registrations):
     absolute_and_paired(
         rows, prefix, "alignment", "mean", "mean", "brain", score, labels, contrasts
     )
+    for name, region in anat.regions.items():
+        if name == "brain":
+            continue
+        local = {k: {} for k in ("boundary_rank", "boundary_coverage", "matched_boundary_coverage")}
+        anatomical = region & boundary
+        for c, img in images.items():
+            if not anatomical.any():
+                continue
+            local["boundary_coverage"][c] = float(
+                ndi.binary_erosion(img.support)[anatomical].mean()
+            )
+            if common is not None:
+                local["matched_boundary_coverage"][c] = float(
+                    ndi.binary_erosion(common)[anatomical].mean()
+                )
+            if ranks.get(c) is not None:
+                edges, values = ranks[c]
+                selected = region[edges]
+                if selected.sum() >= 3:
+                    local["boundary_rank"][c] = float(values[selected].mean())
+        absolute_and_paired(
+            rows, prefix, "alignment", "mean", "mean", name, local, labels, contrasts
+        )
     for label in contrasts:
         a, b = label.split("-")
-        value = (
-            displacement_mm(pulls[a], pulls[b], brain, anat.grid[1])
-            if a in pulls and b in pulls
-            else None
-        )
-        observe(rows, prefix, "alignment", "mean", "mean", "brain", "between_rms_mm", label, value)
+        for name, region in anat.regions.items():
+            value = (
+                displacement_mm(pulls[a], pulls[b], region, anat.grid[1])
+                if a in pulls and b in pulls and region.any()
+                else None
+            )
+            observe(rows, prefix, "alignment", "mean", "mean", name, "between_rms_mm", label, value)
 
 
 def audited_registrations(prefix, images):
