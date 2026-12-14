@@ -16,7 +16,9 @@
 
 ![Paired changes in gray–white boundary scores and mean-image similarity for the three alternatives to a mean-field single-band reference.](boldref.png)
 
-[Vector figure](boldref.pdf) · [High-resolution PNG](boldref.png) · The first two options change which field corrects the separate scan. The third changes the reference image itself. We compared registrations on shared voxels and took medians of paired differences within visits, within people and then across people. The corrected average shares volumes with the evaluation image, so a higher boundary score alone cannot establish greater anatomical accuracy.
+**Figure caption.** Changes in gray–white boundary rank (A) and cross-visit spatial correlation of mean images (B) relative to a single-band reference corrected with the run-mean field (dashed line). The first two rows use the first retained field or an average of early low-motion fields. The third uses the average of individually corrected BOLD volumes as the reference. Dots show the median paired change across four participants. Bars span their individual medians.
+
+[Vector figure](boldref.pdf) · [High-resolution PNG](boldref.png) · We compared registrations on shared voxels and took medians of paired differences within visits, within people and then across people. The corrected average shares volumes with the evaluation image, so a higher boundary score alone cannot establish greater anatomical accuracy.
 
 ### What changed in each comparison
 

@@ -54,7 +54,7 @@ def axis(fig, left, width, title, limits, ticks):
     return ax
 
 
-def interval(ax, y, values, color, decimals, dy=0, **kwargs):
+def interval(ax, y, values, color, decimals, dy=0):
     minimum, median, maximum = values
     ax.plot([minimum, maximum], [y, y], lw=2.1, color=color, solid_capstyle="round")
     ax.scatter([minimum, maximum], [y, y], marker="|", s=46, color=color)
@@ -69,17 +69,20 @@ def interval(ax, y, values, color, decimals, dy=0, **kwargs):
         fontsize=9.4,
         weight="bold",
         color=color,
-        **kwargs,
     )
 
 
 def finish(fig, name, foot, detail):
     fig.text(0.033, 0.084, foot, color=INK, fontsize=10.3)
     fig.text(0.033, 0.042, detail, color=SECONDARY, fontsize=9.4)
+    save_figure(fig, name, dpi=320)
+
+
+def save_figure(fig, name, dpi):
     for ext in ["pdf", "png"]:
         fig.savefig(
             ROOT / (name + "." + ext),
-            dpi=320,
+            dpi=dpi,
             facecolor="white",
             metadata={
                 "Creator": "Night Owls analysis",
@@ -212,77 +215,74 @@ def boldref(table):
             for row in csv.DictReader(f, delimiter="\t")
             if row["metric"] == "boundary_rank"
         }
-    fig = canvas(
-        "First, early and mean fieldmaps gave similar scores",
-        "All changes are relative to a single-band reference scan corrected with the run’s mean field.",
-    )
-    labels = [
-        ("B-A", "First retained field", "Correct the separate scan", TEAL),
-        ("C-A", "Early low-motion fields", "Correct the separate scan", TEAL),
-        ("D-A", "Corrected BOLD average", "Use the run itself as reference", ORANGE),
+    labels = ("First field", "Early fields", "Corrected BOLD")
+    changes = []
+    for key in ("B-A", "C-A", "D-A"):
+        row = anatomy[key]
+        if tuple(row[c] for c in ("people", "visits", "observations", "expected")) != (
+            "4",
+            "12",
+            "56",
+            "56",
+        ):
+            raise ValueError("Check boundary coverage for " + key)
+        ranks = tuple(100 * float(row[c]) for c in ("minimum", "median", "maximum"))
+        changes.append((ranks, table["registration", "mean", "mean", key]))
+
+    # Double-column print size. The zero line is the mean-field SBRef in both panels.
+    fig = plt.figure(figsize=(7.2, 2.62))
+    panels = [
+        (
+            "A",
+            "Gray–white boundary rank",
+            "Change (percentile points)",
+            (-0.125, 1.04),
+            [0, 0.25, 0.5, 0.75, 1],
+        ),
+        (
+            "B",
+            "Cross-visit similarity",
+            "Change in Pearson $r$",
+            (-0.00018, 0.00127),
+            [0, 0.0004, 0.0008, 0.0012],
+        ),
     ]
-    for i, (_, label, detail, _) in enumerate(labels):
-        fig.text(0.033, 0.625 - 0.17 * i, label, weight="bold", fontsize=12.5, color=INK)
-        fig.text(0.033, 0.576 - 0.17 * i, detail, fontsize=10.6, color=SECONDARY)
-    for i, (left, heading, units, ticks, limits) in enumerate(
-        [
-            (
-                0.353,
-                "Gray–white boundary score",
-                "Change in percentile points",
-                [0, 0.25, 0.5, 0.75, 1],
-                (-0.15, 1.05),
-            ),
-            (
-                0.688,
-                "Similarity across visits",
-                "Change in mean image correlation",
-                [0, 0.0004, 0.0008, 0.0012],
-                (-0.0002, 0.0013),
-            ),
-        ]
-    ):
-        ax = fig.add_axes([left, 0.204, 0.272, 0.51])
+    for i, (letter, title, unit, limits, ticks) in enumerate(panels):
+        ax = fig.add_axes([0.204 + i * 0.414, 0.25, 0.346, 0.55])
         ax.set_xlim(limits)
         ax.set_ylim(2.5, -0.5)
-        ax.set_yticks([])
+        ax.set_yticks([0, 1, 2], labels if i == 0 else [""] * 3)
         ax.set_xticks(ticks)
-        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: "0" if x == 0 else f"{x:+g}"))
-        ax.tick_params(axis="x", labelsize=10, length=0, pad=6, colors=SECONDARY)
-        ax.spines[:].set_visible(False)
-        ax.grid(axis="x", linewidth=0.7, color="#dce5e8")
-        ax.axvline(0, color="#8499a4", lw=1.15)
-        for line in (0.5, 1.5):
-            ax.axhline(line, color="#e4ebed", lw=0.75)
-        fig.text(left + 0.136, 0.79, heading, ha="center", fontsize=12, color=INK, weight="bold")
-        fig.text(left + 0.136, 0.747, units, ha="center", fontsize=10.1, color=SECONDARY)
-        for j, (key, _, _, color) in enumerate(labels):
-            if i == 0:
-                r = anatomy[key]
-                if (r["people"], r["visits"], r["observations"], r["expected"]) != (
-                    "4",
-                    "12",
-                    "56",
-                    "56",
-                ):
-                    raise ValueError("Check boundary coverage for " + key)
-                values = tuple(100 * float(r[c]) for c in ("minimum", "median", "maximum"))
-            else:
-                values = table["registration", "mean", "mean", key]
-            interval(
-                ax,
-                j + 0.11,
-                values,
-                color,
-                5 if i else 3,
-                bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.3},
-            )
-    finish(
-        fig,
-        "boldref",
-        "Dots show median paired changes. Lines span the four participant medians. Higher scores favor the option shown.",
-        "56 evaluation runs across 12 visits. All options used framewise distortion correction and direct registration to anatomy.",
-    )
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda v, _: f"{v:g}"))
+        ax.tick_params(axis="x", labelsize=8.3, length=3, width=0.75, pad=4)
+        ax.tick_params(axis="y", labelsize=9.2, length=0, pad=5)
+        ax.spines[["left", "right", "top"]].set_visible(False)
+        ax.spines["bottom"].set_linewidth(0.75)
+        ax.axvline(0, color="#717980", lw=0.85, ls=(0, (3, 2)), zorder=0)
+        ax.text(
+            -0.04, 1.18, letter, transform=ax.transAxes, fontsize=13, weight="bold", va="center"
+        )
+        ax.text(
+            0.12,
+            1.18,
+            title,
+            transform=ax.transAxes,
+            fontsize=9.8,
+            weight="bold",
+            ha="left",
+            va="center",
+        )
+        ax.set_xlabel(unit, fontsize=9.2, labelpad=5)
+        for j, pair in enumerate(changes):
+            low, mid, high = pair[i]
+            if not limits[0] <= low <= mid <= high <= limits[1]:
+                raise ValueError("Review axis limits and participant range for " + labels[j])
+            color = TEAL if j < 2 else ORANGE
+            ax.hlines(j, low, high, lw=1.45, color=color)
+            ax.vlines([low, high], j - 0.115, j + 0.115, lw=0.9, color=color)
+            ax.plot(mid, j, marker="o", markersize=5.2, color=color, markeredgewidth=0)
+
+    save_figure(fig, "boldref", dpi=600)
 
 
 def main():

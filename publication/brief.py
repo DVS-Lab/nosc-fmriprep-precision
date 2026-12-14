@@ -71,6 +71,20 @@ def brief():
         y = para(685, lead, 11.1, 15.6)
         if y < 618:
             raise ValueError("Lead would overlap figure")
+        if number == 1:
+            y = para(
+                368,
+                "<b>A</b> shows the change in boundary rank. <b>B</b> shows the change in "
+                "correlation between mean images from matched visits. Dashed lines mark the "
+                "single-band reference corrected with the run-mean field. Dots show the median "
+                "paired change across four participants. Bars span their individual medians "
+                "(56 evaluation runs across 12 visits).",
+                9.8,
+                13.4,
+                GRAY,
+            )
+            if y < 297:
+                raise ValueError("Caption would overlap the next section")
         rule(290)
         text(42, 267, subhead, BOLD, 14)
         y = 256
@@ -164,9 +178,10 @@ def main():
         page = writer.add_page(report.pages[i])
         graphic = PdfReader(ROOT / (name + ".pdf")).pages[0]
         scale = 564 / float(graphic.mediabox.width)
-        if float(graphic.mediabox.height) * scale > 318:
+        bottom = 390 if name == "boldref" else 297
+        if float(graphic.mediabox.height) * scale + bottom > 615:
             raise ValueError("Unexpected figure aspect ratio")
-        page.merge_transformed_page(graphic, Transformation().scale(scale).translate(24, 297))
+        page.merge_transformed_page(graphic, Transformation().scale(scale).translate(24, bottom))
     writer.write(ROOT / "Night-Owls-validation.pdf")
 
 
