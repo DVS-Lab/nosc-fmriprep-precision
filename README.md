@@ -1,5 +1,7 @@
 # Night Owls fMRIPrep precision experiment
 
+The [split-run follow-up](docs/split-reference.md) tests whether the effect of averaging 1 to 100 corrected BOLD volumes persists when registration and evaluation use different parts of each run. It reuses saved echoes and anatomy in a separate checkout.
+
 The [reviewed results and OHBM text](publication/README.md), [MEDIC reference figure](publication/boldref.png) and [illustrated report](publication/Night-Owls-validation.pdf) cover all 56 common-image comparisons and all 24 pairs per task. [Final validation and Linux2 commands](docs/validation.md) cover read-only execution checks, matched anatomical alignment, functional repeatability, and the aCompCor comparison using existing derivatives.
 
 This experiment compares four ways to build a distortion-corrected BOLD registration reference and two registration targets in fMRIPrep 26.0.0rc1. A seventh condition reproduces the lab's static first-field workflow. Both presets use volumetric FSL BBR with `--fs-no-reconall`. [Protocol and QC definitions](docs/methods.md) · [Cohort design, resources and recovery](docs/cohort.md)
