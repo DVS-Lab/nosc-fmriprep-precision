@@ -1,5 +1,6 @@
 """Regression tests for the downstream-only analysis using generated data."""
 
+import os
 import tempfile
 from pathlib import Path
 import unittest
@@ -15,6 +16,44 @@ from test_transfer_runner import fixture
 
 
 class ValidationTests(unittest.TestCase):
+    def test_lookup_never_probes_other_projects(self):
+        projects = self.root / "projects"
+        unrelated = projects / "unrelated-private"
+        allowed = projects / "nosc-sbref-backup"
+        blocked = projects / "nosc-l1stats-old"
+        extra = projects / "renamed"
+        for path in (allowed, unrelated, extra, blocked):
+            (path / "noscflow").mkdir(parents=True)
+            (path / "noscflow/config.py").touch()
+        (projects / "nosc-sbref-link").symlink_to(unrelated)
+        stat = Path.stat
+
+        def guard(path, *args, **kwargs):
+            if path == unrelated or unrelated in path.parents:
+                raise AssertionError(f"Unrelated lookup at {path}")
+            if blocked in path.parents:
+                raise PermissionError("unreadable study copy")
+            return stat(path, *args, **kwargs)
+
+        with patch.multiple(
+            sources,
+            PROJECTS=projects,
+            COHORT=projects / "nosc-fmriprep-precision-cohort",
+            SPATIAL=projects / "nosc-sbref",
+            L1=projects / "nosc-l1stats",
+        ), patch.object(sources, "host", return_value={}), patch.object(
+            sources, "revision", return_value="test"
+        ) as revision, patch.dict(
+            os.environ, {"NOSC_VALIDATION_CHECKOUTS": str(extra)}
+        ), patch.object(
+            Path, "stat", guard
+        ):
+            result = sources.inventory()["checkouts"]
+        self.assertEqual({call.args[0] for call in revision.call_args_list}, {allowed, extra})
+        self.assertNotIn(unrelated.name, result)
+        self.assertIn("unverified", result[blocked.name])
+        self.assertIn("unverified", result["nosc-sbref-link"])
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)

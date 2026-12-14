@@ -212,6 +212,45 @@ def host():
     return info
 
 
+def checkout(root):
+    if not root.is_dir():
+        return {"missing": True}
+    jobs_by_id = {}
+    state = root / ".nosc"
+    bases = set(state.glob("*")) if state.is_dir() else set()
+    if root == COHORT:
+        bases.update([state / sb.SOURCE, state / sb.RECOVERY])
+    if root == SPATIAL:
+        bases.add(state / inputs.SBREF)
+    if root == L1:
+        bases.add(state / "l1stats")
+    if root == PROJECTS / "nosc-sharedreward":
+        bases.add(state / "sharedreward")
+    for base in sorted(bases):
+        if base.name in ("l1stats", "sharedreward"):
+            children = sorted(p for p in base.glob("*") if re.fullmatch("[0-9a-f]{16}", p.name))
+            if not children:
+                jobs_by_id[base.name] = {"missing": "no fit receipts"}
+            for child in children:
+                key = base.name + " " + child.name
+                try:
+                    jobs_by_id[key] = fit_inventory(child)
+                except CATCH as error:
+                    jobs_by_id[key] = {"unverified": str(error)}
+        elif re.fullmatch("[0-9a-f]{16}", base.name):
+            key = LABEL.get(base.name, "preprocessing") + " " + base.name
+            try:
+                jobs_by_id[key] = preprocess(base) if base.is_dir() else {"missing": True}
+            except CATCH as error:
+                jobs_by_id[key] = {"unverified": str(error)}
+    return dict(revision=revision(root), analyses=jobs_by_id)
+
+
+STUDY_NAME = re.compile(
+    r"nosc-(?:fmriprep-precision|l1stats|sharedreward|sbref|validation)(?:[-_.].*)?"
+)
+
+
 def inventory():
     """Discover sibling checkouts, including extra clones and superseded attempts."""
     result = dict(at=timestamp(), host=host(), checkouts={})
@@ -222,46 +261,36 @@ def inventory():
         PROJECTS / "nosc-sharedreward",
         PROJECTS / "nosc-fmriprep-precision",
     }
-    roots = expected | {p for p in PROJECTS.iterdir() if (p / "noscflow/config.py").is_file()}
+    extra = os.environ.get("NOSC_VALIDATION_CHECKOUTS", "").split(os.pathsep)
+    expected.update(Path(x).expanduser().absolute() for x in extra if x)
+    # Filter directory entry names before *any* metadata lookup under a sibling.
+    roots = set(expected)
+    try:
+        roots.update(PROJECTS / name for name in os.listdir(PROJECTS) if STUDY_NAME.fullmatch(name))
+    except OSError as error:
+        result["discovery_warning"] = str(error)
     for root in sorted(roots):
-        jobs_by_id = {}
-        if not root.is_dir():
-            result["checkouts"][root.name] = {"missing": True}
-            continue
-        result["checkouts"][root.name] = dict(revision=revision(root), analyses=jobs_by_id)
-        state = root / ".nosc"
-        bases = set(state.glob("*")) if state.is_dir() else set()
-        if root == COHORT:
-            bases.update([state / sb.SOURCE, state / sb.RECOVERY])
-        if root == SPATIAL:
-            bases.add(state / inputs.SBREF)
-        if root == L1:
-            bases.add(state / "l1stats")
-        if root == PROJECTS / "nosc-sharedreward":
-            bases.add(state / "sharedreward")
-        for base in sorted(bases):
-            if base.name in ("l1stats", "sharedreward"):
-                children = sorted(p for p in base.glob("*") if re.fullmatch("[0-9a-f]{16}", p.name))
-                if not children:
-                    jobs_by_id[base.name] = {"missing": "no fit receipts"}
-                for child in children:
-                    key = base.name + " " + child.name
-                    try:
-                        jobs_by_id[key] = fit_inventory(child)
-                    except CATCH as error:
-                        jobs_by_id[key] = {"unverified": str(error)}
-            elif re.fullmatch("[0-9a-f]{16}", base.name):
-                key = LABEL.get(base.name, "preprocessing") + " " + base.name
-                try:
-                    jobs_by_id[key] = preprocess(base) if base.is_dir() else {"missing": True}
-                except CATCH as error:
-                    jobs_by_id[key] = {"unverified": str(error)}
+        key = root.name if root.name not in result["checkouts"] else str(root)
+        try:
+            if root.is_symlink():
+                result["checkouts"][key] = {"unverified": "Skipped symlink"}
+                continue
+            if root not in expected and not (root / "noscflow/config.py").is_file():
+                continue
+            result["checkouts"][key] = checkout(root)
+        except OSError as error:
+            result["checkouts"][key] = {"unverified": str(error)}
     return result
 
 
 def display(snapshot):
     print(snapshot["at"], snapshot["host"])
+    if "discovery_warning" in snapshot:
+        print("Using configured roots only.", snapshot["discovery_warning"])
     for root, info in snapshot["checkouts"].items():
+        if "unverified" in info:
+            print(root, "unverified", info["unverified"])
+            continue
         print(root, info.get("revision", "missing")[:9])
         for name, study in info.get("analyses", {}).items():
             print(" ", name, {k: v for k, v in study.items() if k not in ("outstanding", "errors")})

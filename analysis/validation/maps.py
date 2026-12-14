@@ -181,9 +181,13 @@ def alignment(rows, prefix, images, anat, registrations):
             "distance_to_A_mm",
             "reference_rank",
             "reference_coverage",
+            "matched_reference_rank",
+            "matched_mean_rank",
         )
     }
     pulls = {c: pull_chain(reg["chain"]) for c, reg in registrations.items()}
+    references = {}
+    all_support = common.copy() if common is not None else None
     for c, img in images.items():
         mask = img.support
         score["brain_coverage"][c] = float(mask[brain].mean())
@@ -204,6 +208,17 @@ def alignment(rows, prefix, images, anat, registrations):
             original = spatial(ref, refmask, brain, boundary)
             score["reference_rank"][c] = original["boundary_rank"]
             score["reference_coverage"][c] = original["coverage"]
+            references[c] = ref
+            if all_support is not None:
+                all_support &= refmask & np.isfinite(ref)
+    # Make a second comparison with exactly the same ranking rule and mask
+    # for the six original reference images and the six projected means.
+    if all_support is not None and len(references) == len(labels):
+        for c, ref in references.items():
+            score["matched_reference_rank"][c] = gradient_rank(ref, all_support, brain, boundary)
+            score["matched_mean_rank"][c] = gradient_rank(
+                images[c].values, all_support, brain, boundary
+            )
     absolute_and_paired(
         rows, prefix, "alignment", "mean", "mean", "brain", score, labels, contrasts
     )

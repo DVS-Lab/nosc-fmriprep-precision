@@ -3,14 +3,16 @@
 Start in a **new sibling checkout** under /ZPOOL/data/projects. The Python launcher selects the cohort interpreter and disables bytecode writes. The status command reads only existing checkouts, receipts, file metadata, host counters and supervisor locks. It never calls a workflow launcher.
 
 ```bash
-cd /ZPOOL/data/projects
-git clone --depth 1 https://github.com/DVS-Lab/nosc-fmriprep-precision.git nosc-validation
-cd nosc-validation
-./validate-nosc status
-./validate-nosc run
+cd /ZPOOL/data/projects &&
+v=$(mktemp -d /ZPOOL/data/projects/nosc-validation-XXXXXX) &&
+git clone --depth 1 https://github.com/DVS-Lab/nosc-fmriprep-precision.git "$v" &&
+cd "$v" && {
+    ./validate-nosc status
+    ./validate-nosc run
+}
 ```
 
-Use `./validate-nosc status --json` to list outstanding jobs individually. The collector discovers study checkouts in the project directory, including renamed copies. Defaults can be set with NOSC_PROJECTS, NOSC_COHORT_ROOT, NOSC_SBREF_ROOT, NOSC_L1_ROOT and NOSC_PYTHON. Launch and lock state describe activity. Verified jobs require matching generations, software tokens and file sizes and modification times. Native task fits and projections are checked separately against the current cohort and corrected registration sources. Original failed G receipts remain in the historical inventory after recovery. Discrepancies during active writes are a point-in-time snapshot.
+Use `./validate-nosc status --json` to list outstanding jobs individually. Run as the study owner without sudo. Discovery filters sibling names before checking any files. It recognizes nosc-fmriprep-precision, nosc-l1stats, nosc-sharedreward, nosc-sbref and nosc-validation, including copies with a dash, dot or underscore suffix. Symlinked siblings are skipped. Set NOSC_VALIDATION_CHECKOUTS to a colon-separated list of other explicitly selected study paths for renamed copies. Defaults can be set with NOSC_PROJECTS, NOSC_COHORT_ROOT, NOSC_SBREF_ROOT, NOSC_L1_ROOT and NOSC_PYTHON. Launch and lock state describe activity. Verified jobs require matching generations, software tokens and file sizes and modification times. Native task fits and projections are checked separately against the current cohort and corrected registration sources. Original failed G receipts remain in the historical inventory after recovery. Discrepancies during active writes are a point-in-time snapshot.
 
 Each analysis creates a new private `review/validation-<UTC>/` in this checkout. Read `report.md`, `readout.txt`, `pooled.tsv`, `summary.tsv`, `visits.tsv`, `observations.tsv`, `issues.json` and `provenance.json`. Figures are PDF and PNG. The console extract contains aggregate numbers only. Review coverage and issues before release. Source paths, private run tables, masks and images belong on Linux2.
 
