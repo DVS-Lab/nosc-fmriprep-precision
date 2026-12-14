@@ -54,7 +54,7 @@ def axis(fig, left, width, title, limits, ticks):
     return ax
 
 
-def interval(ax, y, values, color, decimals, dy=0):
+def interval(ax, y, values, color, decimals, dy=0, **kwargs):
     minimum, median, maximum = values
     ax.plot([minimum, maximum], [y, y], lw=2.1, color=color, solid_capstyle="round")
     ax.scatter([minimum, maximum], [y, y], marker="|", s=46, color=color)
@@ -69,6 +69,7 @@ def interval(ax, y, values, color, decimals, dy=0):
         fontsize=9.4,
         weight="bold",
         color=color,
+        **kwargs,
     )
 
 
@@ -203,11 +204,93 @@ def boundaries():
     )
 
 
+def boldref(table):
+    """Compare the four run-level references against the mean-field baseline."""
+    with (ROOT / "anatomy.tsv").open() as f:
+        anatomy = {
+            row["comparison"]: row
+            for row in csv.DictReader(f, delimiter="\t")
+            if row["metric"] == "boundary_rank"
+        }
+    fig = canvas(
+        "First, early and mean fieldmaps gave similar scores",
+        "All changes are relative to a single-band reference scan corrected with the run’s mean field.",
+    )
+    labels = [
+        ("B-A", "First retained field", "Correct the separate scan", TEAL),
+        ("C-A", "Early low-motion fields", "Correct the separate scan", TEAL),
+        ("D-A", "Corrected BOLD average", "Use the run itself as reference", ORANGE),
+    ]
+    for i, (_, label, detail, _) in enumerate(labels):
+        fig.text(0.033, 0.625 - 0.17 * i, label, weight="bold", fontsize=12.5, color=INK)
+        fig.text(0.033, 0.576 - 0.17 * i, detail, fontsize=10.6, color=SECONDARY)
+    for i, (left, heading, units, ticks, limits) in enumerate(
+        [
+            (
+                0.353,
+                "Gray–white boundary score",
+                "Change in percentile points",
+                [0, 0.25, 0.5, 0.75, 1],
+                (-0.15, 1.05),
+            ),
+            (
+                0.688,
+                "Similarity across visits",
+                "Change in mean image correlation",
+                [0, 0.0004, 0.0008, 0.0012],
+                (-0.0002, 0.0013),
+            ),
+        ]
+    ):
+        ax = fig.add_axes([left, 0.204, 0.272, 0.51])
+        ax.set_xlim(limits)
+        ax.set_ylim(2.5, -0.5)
+        ax.set_yticks([])
+        ax.set_xticks(ticks)
+        ax.xaxis.set_major_formatter(FuncFormatter(lambda x, _: "0" if x == 0 else f"{x:+g}"))
+        ax.tick_params(axis="x", labelsize=10, length=0, pad=6, colors=SECONDARY)
+        ax.spines[:].set_visible(False)
+        ax.grid(axis="x", linewidth=0.7, color="#dce5e8")
+        ax.axvline(0, color="#8499a4", lw=1.15)
+        for line in (0.5, 1.5):
+            ax.axhline(line, color="#e4ebed", lw=0.75)
+        fig.text(left + 0.136, 0.79, heading, ha="center", fontsize=12, color=INK, weight="bold")
+        fig.text(left + 0.136, 0.747, units, ha="center", fontsize=10.1, color=SECONDARY)
+        for j, (key, _, _, color) in enumerate(labels):
+            if i == 0:
+                r = anatomy[key]
+                if (r["people"], r["visits"], r["observations"], r["expected"]) != (
+                    "4",
+                    "12",
+                    "56",
+                    "56",
+                ):
+                    raise ValueError("Check boundary coverage for " + key)
+                values = tuple(100 * float(r[c]) for c in ("minimum", "median", "maximum"))
+            else:
+                values = table["registration", "mean", "mean", key]
+            interval(
+                ax,
+                j + 0.11,
+                values,
+                color,
+                5 if i else 3,
+                bbox={"facecolor": "white", "edgecolor": "none", "pad": 1.3},
+            )
+    finish(
+        fig,
+        "boldref",
+        "Dots show median paired changes. Lines span the four participant medians. Higher scores favor the option shown.",
+        "56 evaluation runs across 12 visits. All options used framewise distortion correction and direct registration to anatomy.",
+    )
+
+
 def main():
     plt.rcParams.update(
         {"font.family": "DejaVu Sans", "pdf.fonttype": 42, "axes.unicode_minus": True}
     )
     table = read_table()
+    boldref(table)
     boundaries()
     fig = canvas(
         "How much did registration change repeatability?",

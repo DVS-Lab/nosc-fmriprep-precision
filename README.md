@@ -1,6 +1,6 @@
 # Night Owls fMRIPrep precision experiment
 
-The [reviewed results and OHBM text](publication/README.md) and [three-page report](publication/Night-Owls-validation.pdf) cover all 56 common-image comparisons and all 24 pairs per task. [Final validation and Linux2 commands](docs/validation.md) cover read-only execution checks, matched anatomical alignment, functional repeatability, and the aCompCor comparison using existing derivatives.
+The [reviewed results and OHBM text](publication/README.md), [MEDIC reference figure](publication/boldref.png) and [illustrated report](publication/Night-Owls-validation.pdf) cover all 56 common-image comparisons and all 24 pairs per task. [Final validation and Linux2 commands](docs/validation.md) cover read-only execution checks, matched anatomical alignment, functional repeatability, and the aCompCor comparison using existing derivatives.
 
 This experiment compares four ways to build a distortion-corrected BOLD registration reference and two registration targets in fMRIPrep 26.0.0rc1. A seventh condition reproduces the lab's static first-field workflow. Both presets use volumetric FSL BBR with `--fs-no-reconall`. [Protocol and QC definitions](docs/methods.md) · [Cohort design, resources and recovery](docs/cohort.md)
 

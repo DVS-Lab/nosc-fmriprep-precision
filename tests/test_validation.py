@@ -69,7 +69,7 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(values["observations"], values["expected"])
             self.assertEqual(values["expected"], 56 if row["measure"] == "mean" else 24)
             index[key] = values
-        self.assertEqual(len(index), 64)
+        self.assertEqual(len(index), 98)
         keys = list(index)
         index[keys[0]]["median"] += 0.01
         index[keys[-1]]["observations"] -= 1
@@ -80,11 +80,31 @@ class PublicationTests(unittest.TestCase):
             findings.reconcile(index, path, issues)
             with path.open() as f:
                 status = [r["status"] for r in csv.DictReader(f, delimiter="\t")]
-            self.assertEqual(status.count("agrees"), 61)
+            self.assertEqual(status.count("agrees"), len(keys) - 3)
             self.assertEqual(status.count("review discrepancy"), 1)
             self.assertEqual(status.count("coverage changed"), 1)
             self.assertEqual(status.count("unavailable"), 1)
             self.assertEqual(issues, [["aggregate comparison", *keys[0]]])
+
+    def test_all_registration_levels_and_matched_model_interactions(self):
+        rows = list(findings.reviewed_rows())
+        for measure in ("mean", "cope11", "cope14", "cope7", "cope8"):
+            model = "mean" if measure == "mean" else "primary"
+            effects = {
+                r["comparison"]
+                for r in rows
+                if (r["analysis"], r["model"], r["measure"], r["metric"])
+                == ("repeatability", model, measure, "r")
+            }
+            self.assertTrue((set("ABCDEF") | {"D-A", "C-A", "F-E"}) <= effects)
+            if measure == "mean":
+                continue
+            metrics = {
+                r["comparison"]: r["metric"]
+                for r in rows
+                if r["analysis"] == "nuisance" and r["measure"] == measure
+            }
+            self.assertEqual(metrics, {"A": "delta_r", "D": "delta_r", "D-A": "interaction_r"})
 
 
 class ValidationTests(unittest.TestCase):

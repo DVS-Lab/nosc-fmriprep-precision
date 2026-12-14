@@ -14,7 +14,11 @@ def reviewed_rows():
         for row in csv.DictReader(f, delimiter="\t"):
             row["analysis"], row["metric"] = {
                 "registration": ("repeatability", "r"),
-                "nuisance": ("nuisance", "delta_r"),
+                # Comparing model changes across registrations uses all eight maps.
+                "nuisance": (
+                    "nuisance",
+                    "interaction_r" if "-" in row["comparison"] else "delta_r",
+                ),
             }[row["analysis"]]
             row["region"] = "brain"
             row["observations"] = row.pop("pairs")
