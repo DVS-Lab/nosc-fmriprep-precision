@@ -1,5 +1,6 @@
-"""Regression tests for the downstream-only analysis using generated data."""
+"""Downstream validation on generated images and reviewed aggregate tables."""
 
+import csv
 import os
 import tempfile
 from pathlib import Path
@@ -8,11 +9,82 @@ from unittest.mock import patch
 
 import numpy as np
 from analysis.transfer import inputs, jobs, report
-from analysis.validation import maps, sources, tables, publish
-from noscflow.config import save
+from analysis.validation import findings, maps, sources, tables, publish
+from noscflow.config import ROOT, save
 from noscflow.engine import stamps
 from noscflow.metrics import anatomy_grid
 from test_transfer_runner import fixture
+
+
+class PublicationTests(unittest.TestCase):
+    def test_visit_medians_and_pooled_change(self):
+        with (ROOT / "publication/boundary-by-person.tsv").open() as f:
+            people = list(csv.DictReader(f, delimiter="\t"))
+        self.assertEqual([r["participant"] for r in people], ["P1", "P2", "P3", "P4", "pooled"])
+        keys = ("minimum", "q25", "median", "q75", "maximum")
+
+        def quantiles(row, values):
+            np.testing.assert_allclose(
+                [float(row[k]) for k in keys],
+                np.percentile(values, [0, 25, 50, 75, 100]),
+                atol=1e-14,
+                rtol=0,
+            )
+
+        for row in people[:-1]:
+            self.assertEqual(
+                (row["visits"], row["observations"], row["expected"]), ("3", "14", "14")
+            )
+            quantiles(row, [float(row[k]) for k in ("minimum", "median", "maximum")])
+        quantiles(people[-1], [float(r["median"]) for r in people[:-1]])
+        primary = [
+            r
+            for r in findings.reviewed_rows()
+            if r["metric"] == "boundary_rank" and r["comparison"] == "D-A"
+        ]
+        self.assertEqual(len(primary), 1)
+        for k in primary[0]:
+            self.assertEqual(people[-1][k], primary[0][k])
+
+    def test_full_extract_reconciliation(self):
+        index = {}
+        for row in findings.reviewed_rows():
+            key = tuple(row[k] for k in tables.FACTORS) + ("pooled",)
+            self.assertNotIn(key, index)
+            values = {
+                k: float(row[k])
+                for k in (
+                    "minimum",
+                    "median",
+                    "maximum",
+                    "people",
+                    "visits",
+                    "observations",
+                    "expected",
+                )
+            }
+            self.assertLessEqual(values["minimum"], values["median"])
+            self.assertLessEqual(values["median"], values["maximum"])
+            self.assertEqual((values["people"], values["visits"]), (4, 12))
+            self.assertEqual(values["observations"], values["expected"])
+            self.assertEqual(values["expected"], 56 if row["measure"] == "mean" else 24)
+            index[key] = values
+        self.assertEqual(len(index), 64)
+        keys = list(index)
+        index[keys[0]]["median"] += 0.01
+        index[keys[-1]]["observations"] -= 1
+        del index[keys[1]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "comparison.tsv"
+            issues = []
+            findings.reconcile(index, path, issues)
+            with path.open() as f:
+                status = [r["status"] for r in csv.DictReader(f, delimiter="\t")]
+            self.assertEqual(status.count("agrees"), 61)
+            self.assertEqual(status.count("review discrepancy"), 1)
+            self.assertEqual(status.count("coverage changed"), 1)
+            self.assertEqual(status.count("unavailable"), 1)
+            self.assertEqual(issues, [["aggregate comparison", *keys[0]]])
 
 
 class ValidationTests(unittest.TestCase):

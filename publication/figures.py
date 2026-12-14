@@ -1,4 +1,4 @@
-"""Recreate the two descriptive figures from the reviewed Linux2 aggregates."""
+"""Recreate the descriptive figures from the reviewed Linux2 aggregates."""
 
 import csv
 from pathlib import Path
@@ -25,7 +25,7 @@ def read_table():
             expected = 56 if r["measure"] == "mean" else 24
             if (int(r["people"]), int(r["visits"]), int(r["planned"])) != (4, 12, expected):
                 raise ValueError("Check sampling for " + str(key))
-            if int(r["pairs"]) != (23 if r["measure"] in ("cope7", "cope8") else expected):
+            if int(r["pairs"]) != expected:
                 raise ValueError("Update figure denominators for " + str(key))
             result[key] = values
     return result
@@ -80,9 +80,127 @@ def finish(fig, name, foot, detail):
             ROOT / (name + "." + ext),
             dpi=320,
             facecolor="white",
-            metadata={"Creator": "Night Owls analysis"},
+            metadata={
+                "Creator": "Night Owls analysis",
+                **({"CreationDate": None} if ext == "pdf" else {}),
+            },
         )
     plt.close(fig)
+
+
+def boundaries():
+    with (ROOT / "anatomy.tsv").open() as f:
+        tests = {
+            r["metric"]: r for r in csv.DictReader(f, delimiter="\t") if r["comparison"] == "D-A"
+        }
+    with (ROOT / "boundary-by-person.tsv").open() as f:
+        people = list(csv.DictReader(f, delimiter="\t"))
+    if len(people) != 5 or people[-1]["participant"] != "pooled":
+        raise ValueError("Check participant coverage")
+
+    def points(row):
+        return tuple(100 * float(row[k]) for k in ("minimum", "median", "maximum"))
+
+    if points(people[-1]) != points(tests["boundary_rank"]):
+        raise ValueError("Pooled and participant tables differ")
+    fig = canvas(
+        "Testing the same functional image reverses the result",
+        "Change in gray–white boundary rank in percentile points  ·  Corrected run average minus separate reference scan",
+    )
+    left = fig.add_axes([0.057, 0.305, 0.416, 0.395])
+    right = fig.add_axes([0.61, 0.305, 0.343, 0.395])
+    for ax, limits, ticks in (
+        (left, (-2.50, 1.50), [-2, -1, 0, 1]),
+        (right, (-0.025, 1.08), [0, 0.25, 0.5, 0.75, 1]),
+    ):
+        ax.set_xlim(*limits)
+        ax.set_xticks(ticks)
+        ax.xaxis.set_major_formatter(
+            FuncFormatter(lambda x, _: "0" if x == 0 else f"{x:+g}".replace("-", "−"))
+        )
+        ax.set_axisbelow(True)
+        ax.tick_params(axis="both", length=0, pad=8, labelsize=10, colors=SECONDARY)
+        ax.spines[:].set_visible(False)
+        ax.grid(axis="x", color="#dce5e8", lw=0.8)
+        ax.axvline(0, color="#82909a", lw=1.2)
+    fig.text(
+        0.034, 0.783, "Same voxels, different test images", fontsize=13, weight="bold", color=INK
+    )
+    fig.text(
+        0.531,
+        0.783,
+        "Common image, all 12 evaluation visits",
+        fontsize=13,
+        weight="bold",
+        color=INK,
+    )
+    fig.add_artist(
+        plt.Line2D([0.503, 0.503], [0.203, 0.805], transform=fig.transFigure, color="#dce5e8", lw=1)
+    )
+    left.set_ylim(0, 2)
+    left.set_yticks([])
+    for y, metric, label in (
+        (1.28, "matched_reference_rank", "Each method’s own reference image"),
+        (0.28, "matched_mean_rank", "Same second-echo mean image"),
+    ):
+        values = points(tests[metric])
+        color = TEAL if values[1] > 0 else ORANGE
+        left.text(
+            -2.40,
+            y + 0.51,
+            label,
+            color=INK,
+            fontsize=11,
+            weight="bold",
+            bbox=dict(fc="white", ec="none", pad=1.0),
+        )
+        interval(left, y, values, color, 2, 6)
+    right.set_ylim(3.6, -0.6)
+    right.set_yticks(range(4), [row["participant"] for row in people[:-1]])
+    pooled = points(people[-1])[1]
+    right.axvline(pooled, ls=(0, (3, 3)), lw=1, color=TEAL, alpha=0.70)
+    right.text(
+        pooled,
+        -0.72,
+        f"Median {pooled:+.2f}",
+        fontsize=10,
+        color=TEAL,
+        weight="bold",
+        ha="center",
+        va="bottom",
+    )
+    for y, row in enumerate(people[:-1]):
+        if (int(row["visits"]), int(row["observations"])) != (3, 14):
+            raise ValueError("Expected three visits per participant")
+        # With exactly three visits these summaries recover all three visit medians.
+        vals = points(row)
+        right.plot([vals[0], vals[2]], [y, y], lw=1.6, color="#84b8b4", zorder=2)
+        # Separate nearly coincident visits vertically, preserving every x value.
+        levels = [y] * 3
+        for i in (0, 1):
+            if vals[i + 1] - vals[i] < 0.04:
+                levels[i : i + 2] = [y - 0.105, y + 0.105]
+        right.scatter(vals, levels, s=52, color=TEAL, edgecolors="white", lw=0.9, zorder=3)
+    fig.text(
+        0.034,
+        0.189,
+        "Dots show group medians. Lines span the four people.",
+        fontsize=9.8,
+        color=SECONDARY,
+    )
+    fig.text(
+        0.531,
+        0.189,
+        "Each dot shows one visit median. Each row is one person.",
+        fontsize=9.8,
+        color=SECONDARY,
+    )
+    finish(
+        fig,
+        "boundary",
+        "Positive values favor the corrected run average. All 12 visit medians were positive on the common image.",
+        "Left uses voxels shared by all reference images and means. Right uses voxels shared by all six means. Axes differ.",
+    )
 
 
 def main():
@@ -90,6 +208,7 @@ def main():
         {"font.family": "DejaVu Sans", "pdf.fonttype": 42, "axes.unicode_minus": True}
     )
     table = read_table()
+    boundaries()
     fig = canvas(
         "How much did registration change repeatability?",
         "Four participants  ·  Three evaluation visits each  ·  Positive values favor the change shown",
@@ -160,7 +279,7 @@ def main():
         fig,
         "components",
         "Dots show medians. Lines span the four participant medians. Positive changes indicate more repeatable task maps.",
-        "Shared Reward included 24 of 24 matched run pairs. Monetary incentive delay included 23 of 24 pairs.",
+        "Both tasks included all 24 matched run pairs across four participants and 12 evaluation visits.",
     )
 
 

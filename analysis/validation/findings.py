@@ -5,48 +5,48 @@ from pathlib import Path
 from . import tables
 
 
+def reviewed_rows():
+    """Translate the two aggregate tables to the validation summary schema."""
+    root = Path(__file__).resolve().parents[2] / "publication"
+    with (root / "anatomy.tsv").open() as f:
+        yield from csv.DictReader(f, delimiter="\t")
+    with (root / "reviewed.tsv").open() as f:
+        for row in csv.DictReader(f, delimiter="\t"):
+            row["analysis"], row["metric"] = {
+                "registration": ("repeatability", "r"),
+                "nuisance": ("nuisance", "delta_r"),
+            }[row["analysis"]]
+            row["region"] = "brain"
+            row["observations"] = row.pop("pairs")
+            row["expected"] = row.pop("planned")
+            yield row
+
+
 def reconcile(index, path, issues):
     """Check current denominator before comparing with a rounded historical number."""
-    reference = Path(__file__).resolve().parents[2] / "publication/reviewed.tsv"
     comparison = []
-    with reference.open() as f:
-        for row in csv.DictReader(f, delimiter="\t"):
-            section, metric = (
-                ("repeatability", "r")
-                if row["analysis"] == "registration"
-                else ("nuisance", "delta_r")
+    for row in reviewed_rows():
+        keys = (*[row[k] for k in tables.FACTORS], "pooled")
+        live = index.get(keys)
+        if not live or live["median"] is None:
+            status = "unavailable"
+        elif any(live[k] != int(row[k]) for k in ("observations", "expected", "people", "visits")):
+            status = "coverage changed"
+        elif all(
+            abs(live[k] - float(row[k])) <= 0.0000051 for k in ("median", "minimum", "maximum")
+        ):
+            status = "agrees"
+        else:
+            status = "review discrepancy"
+            issues.append(["aggregate comparison", *keys])
+        comparison.append(
+            dict(
+                **row,
+                current_observations=live["observations"] if live else 0,
+                current_median=live["median"] if live else None,
+                status=status,
             )
-            keys = (
-                section,
-                row["model"],
-                row["measure"],
-                "brain",
-                metric,
-                row["comparison"],
-                "pooled",
-            )
-            live = index.get(keys)
-            if not live or live["median"] is None:
-                status = "unavailable"
-            elif (live["observations"], live["people"], live["visits"]) != tuple(
-                int(row[k]) for k in ("pairs", "people", "visits")
-            ):
-                status = "coverage changed"
-            elif all(
-                abs(live[k] - float(row[k])) <= 0.0000051 for k in ("median", "minimum", "maximum")
-            ):
-                status = "agrees"
-            else:
-                status = "review discrepancy"
-                issues.append(["aggregate comparison", *keys])
-            comparison.append(
-                dict(
-                    **row,
-                    current_pairs=live["observations"] if live else 0,
-                    current_median=live["median"] if live else None,
-                    status=status,
-                )
-            )
+        )
     tables.write(path, comparison)
 
 
