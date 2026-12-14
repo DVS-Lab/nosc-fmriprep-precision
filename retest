@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")"
+export NOSC_PROJECTS="${NOSC_PROJECTS:-$PWD/..}"
+export NOSC_COHORT_ROOT="${NOSC_COHORT_ROOT:-$NOSC_PROJECTS/nosc-fmriprep-precision-cohort}"
+export NOSC_SBREF_ROOT="${NOSC_SBREF_ROOT:-$NOSC_PROJECTS/nosc-sbref}"
+export NOSC_L1_ROOT="${NOSC_L1_ROOT:-$NOSC_PROJECTS/nosc-l1stats}"
+py=${NOSC_PYTHON:-}
+if [[ -z $py && -s "$NOSC_COHORT_ROOT/.nosc/python-path" ]]; then
+    IFS= read -r py < "$NOSC_COHORT_ROOT/.nosc/python-path"
+fi
+if [[ -z $py ]]; then
+    for candidate in /ZPOOL/data/tools/anaconda/tug87422/envs/tedana-26.0.3/bin/python "$NOSC_COHORT_ROOT/.venv/bin/python" python3; do
+        if command -v "$candidate" >/dev/null; then py=$candidate; break; fi
+    done
+fi
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1 PYTHONUNBUFFERED=1
+exec "$py" -B -m analysis.retest "$@"
