@@ -1,5 +1,7 @@
 # Night Owls | Which reference lines up better with anatomy?
 
+**[Study closeout](closeout/README.md)** · Start here for the Figure 1 interpretation, split-run evidence, matched reward estimates and remaining verification limits.
+
 **Reviewed December 14, 2026** · [Illustrated report](Night-Owls-validation.pdf) · [Night Owls on OpenNeuro](https://openneuro.org/datasets/ds006707/versions/1.1.3) · [Anatomical scores](anatomy.tsv) · [Participant summaries](boundary-by-person.tsv) · [Functional results](reviewed.tsv) · [Methods](../docs/validation.md)
 
 **The answer changed when we scored the same functional image under both registrations.** A separate single-band reference scan (SBRef) appeared to align better when we scored the reference images themselves. When we applied both registrations to the same second-echo mean image, the corrected run average scored higher in all four participants and all 12 evaluation-visit medians. The median difference was small, **+0.79 percentile points**. The comparison measures how well image edges coincide with an anatomical boundary. It cannot establish true registration error.
