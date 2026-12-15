@@ -79,7 +79,7 @@ The supervisor measures finished pilot and cohort attempts and updates per-run s
 
 ## Automatic scratch cleanup
 
-The cohort enables `clear_verified_scratch`. Only the locked supervisor can clear the exact owned directory `/ZPOOL/data/scratch/nosc-fmriprep-precision/<signature>/<job>/<generation>`. It runs cleanup in a single background worker after these checks succeed, including on a verified resume.
+The cohort enables `clear_verified_scratch`. During processing, the locked supervisor clears the exact owned directory `/ZPOOL/data/scratch/nosc-fmriprep-precision/<signature>/<job>/<generation>`. It runs cleanup in a single background worker after these checks succeed, including on a verified resume. After closeout, the [offline cleanup command](scratch-closeout.md) can take the same locks, check the final results and apply the same cohort rules to any remaining eligible attempts.
 
 | Scratch owner | Verified downstream check |
 |---|---|

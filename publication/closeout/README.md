@@ -209,6 +209,10 @@ The [initial closeout](https://github.com/DVS-Lab/nosc-fmriprep-precision/tree/6
 
 The review used the supplied handoff, available thread excerpts, local notes, saved extracts and repository history. Separate private conversations and omitted messages were not independently reviewed. No transcripts are reproduced. No new preprocessing, task fitting or abstract edit was made.
 
+### Storage after closeout
+
+Keep the frozen Linux2 projects, including their hidden job records and project work directories. The [retention checklist and cleanup commands](../../docs/scratch-closeout.md) cover verified preprocessing scratch, the earlier pilot and the failed G artifacts needed for the original diagnostic.
+
 ### Reproduce the checks
 
 <details>

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")"
+export NOSC_PROJECTS=/ZPOOL/data/projects
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+py=$(cat "$NOSC_PROJECTS/nosc-fmriprep-precision-cohort/.nosc/python-path")
+exec "$py" -Bu -m publication.closeout.cleanup "$@"
