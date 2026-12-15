@@ -1,6 +1,6 @@
 # Night Owls | What changed when we changed the registration reference?
 
-**Closeout for OHBM #1548 · December 2026** · [Figure 1 and validation](../README.md) · [Split runs](#does-averaging-help) · [Reward scores](#did-reward-scores-become-more-stable) · [Evidence and checks](#evidence-and-checks)
+**OHBM #1548 · [Verification complete](#final-linux2-verification) · December 2026** · [Figure 1 and validation](../README.md) · [Split runs](#does-averaging-help) · [Reward scores](#did-reward-scores-become-more-stable) · [Evidence and checks](#evidence-and-checks)
 
 ## Verdict
 
@@ -8,7 +8,7 @@
 
 1. **What remains circular?** Registration and scoring both use the anatomical gray–white boundary. A higher score cannot establish which alignment is closer to the true anatomy. On identical voxels the original run average scored **0.882 points lower** when each method supplied its own evaluation image and **0.864 points higher** with a common functional image. Which image we score still matters.
 2. **Does averaging help?** A single corrected volume already gained **+0.752 points** over the SBRef on other time points. Going from one to 100 reduced early–late registration disagreement in all four people, with a median reduction of **0.024 mm**. The paired change in opposite-block score was just **+0.001 points** and varied in sign. We found no clear optimum.
-3. **Did reward scores become more stable?** [Matched retest estimates](retest-deltas.tsv) show higher visit-average reliability for all three Brain Reward Signature outcomes. Within-visit variability fell for only three of six primary outcomes across both measures. Some decreases reversed with a different nuisance model. Four people and repeated visits give us no consistent evidence that registration reduced measurement error.
+3. **Did reward scores become more stable?** [Matched retest estimates](retest-deltas.tsv) show higher visit-average reliability for all three Brain Reward Signature outcomes. Within-visit variability fell for only three of six primary outcomes across both measures. For both Shared Reward signature outcomes, adding six aCompCor regressors reversed the small decreases in within-visit variability. Four people and repeated visits give us no consistent evidence that registration reduced measurement error.
 4. **What did Night Owls add?** Figure 1 of the submitted abstract compares four references in 56 four-echo runs from 12 visits in four participants. Changing the field used to correct the SBRef made little difference on these measures. The split experiment and reward analyses are follow-ups. The most useful finding for a poster is that the score advantage survives a change of time points but reverses with a change of evaluation image.
 
 ### A short answer for Chris
@@ -196,11 +196,48 @@ For four people, 44 visits and 88 runs per task, the [R and portable results](..
 | Matched retest | [Extractor](../../analysis/retest/comparison.py) from `a1e1cd07`. Linux2 ran [db0ecc878acd](https://github.com/DVS-Lab/nosc-fmriprep-precision/tree/db0ecc878acddda2e78b55beb05a6c27b49e22f7) on a clean `main`. The 15 December UTC check found the runner idle and no logged errors. Both groups passed [receipt, table, MRIQC and Z checks](retest-audit.tsv) with 526 A–F and 352 D/G Z hash entries. One run can contribute multiple hash checks. The [contrast table](retest-deltas.tsv) includes participant directions for the primary models. |
 | Split reference | [Design](../../docs/split-reference.md) and clean `main` at [9980ecb8097b](https://github.com/DVS-Lab/nosc-fmriprep-precision/tree/9980ecb8097b148469e12f6e9f25569582fe31ad). The 45-run extract was interim. At 54/56 there was still no receipt. Linux2 recorded **Verified at 03:54:12 UTC on 15 December**. The runner was idle, with no logged errors. The [final counts](split-audit.tsv) and [estimates](split-final.tsv) came from the receipt check and score reconstruction. The earlier `41d8927` plotting commit contributed no measurements. |
 
-The [first closeout](https://github.com/DVS-Lab/nosc-fmriprep-precision/tree/61235e4479f62013e9a92eb86a4173806419cc57/publication/closeout) preceded the final Linux2 check. The public tables transcribe the compact output of that revision's checker run on Linux2. They preserve the precision returned. We checked the public numbers locally. Raw inputs and private receipts stayed on Linux2. These checks verify the saved analyses without independently estimating the registrations or refitting the models.
+### Final Linux2 verification
+
+A [fresh checkout at `05a3623a80b6`](https://github.com/DVS-Lab/nosc-fmriprep-precision/tree/05a3623a80b67684c616747e6ebea28b73bf759e) rechecked the original receipts and regenerated all six aggregate tables from the saved results. The split scores and audit, both primary reliability tables, and the full retest contrast table matched byte for byte. The sixth file, [retest-audit.tsv](retest-audit.tsv), had two transposed diagnostic counts in the D/G row. The checker flagged **7 run 1 fits and 4 run 2 fits** with participant variance at or near zero. The correction leaves every score, ICC, variance estimate, paired SD and sensitivity contrast unchanged.
+
+Both sets of tables now reproduce the identifiers printed by Linux2. The [verification test](../../tests/test_publish_closeout.py) checks these identifiers against the public files, including the audit columns.
+
+- `split-reference-17fc177e73ff43c8` covers the [split results](split-final.tsv) and [audit](split-audit.tsv). In the 100-volume comparison, same-block and opposite-block advantages over the identical SBRef baseline were +0.77931 and +0.77293 percentile points. The directly paired difference was +0.00495 points.
+- `retest-1b2d86fc05f1d4af` covers [A–F](reported-af.tsv), [D/G](reported-dg.tsv), [changes and sensitivities](retest-deltas.tsv) and the [corrected audit](retest-audit.tsv). For A–F, the checker confirmed matched observations and the saved visit ICC and paired SD differences across four variants. These used the primary model, 5 mm smoothing of fitted Z maps, six added aCompCor regressors, or both changes. The separate D/G comparison covered the original workflow fits with and without post-fit smoothing.
+
+The [initial closeout](https://github.com/DVS-Lab/nosc-fmriprep-precision/tree/61235e4479f62013e9a92eb86a4173806419cc57/publication/closeout) preceded the final checks. Raw inputs and private receipts stayed on Linux2. Verification used existing results only.
 
 The review used the supplied handoff, available thread excerpts, local notes, saved extracts and repository history. Separate private conversations and omitted messages were not independently reviewed. No transcripts are reproduced. No new preprocessing, task fitting or abstract edit was made.
 
 ### Reproduce the checks
+
+<details>
+<summary>Repeat the six-file check on Linux2 from a fresh checkout of main</summary>
+
+Start in the directory containing the cohort, split-reference and retest checkouts. The commands use the cohort interpreter and write exports only inside a new reporting checkout. They do not launch a study or push to GitHub. A successful check prints six `MATCH` lines and the checked revision. The initial public-data check runs before the two private receipt checks.
+
+```bash
+(
+  set -euo pipefail
+  export NOSC_PROJECTS="$(pwd -P)"
+  d=$(mktemp -d "$NOSC_PROJECTS/nosc-final-XXXXXX")
+  git clone -q --depth 1 --branch main https://github.com/DVS-Lab/nosc-fmriprep-precision.git "$d"
+  cd "$d"
+  git rev-parse HEAD
+  NOSC_PYTHON="$(cat "$NOSC_PROJECTS/nosc-fmriprep-precision-cohort/.nosc/python-path")"
+  export NOSC_PYTHON
+  "$NOSC_PYTHON" -B publication/closeout/reconcile.py
+  ./publish-closeout split-reference
+  ./publish-closeout retest
+  for f in split-final split-audit reported-af reported-dg retest-deltas retest-audit; do
+    cmp "publication/closeout/$f.tsv" review/closeout/*/"$f.tsv"
+    echo "MATCH $f"
+  done
+  echo "PASS all six tables at $(git rev-parse --short=12 HEAD)"
+)
+```
+
+</details>
 
 From the repository root, `python3 publication/closeout/reconcile.py` checks the public denominators, visit signs, archive fits, direction counts, paired differences against report precision, units and ranges. The historical [rounded arithmetic](paired-changes.tsv) and [interim extract](split-interim.tsv) remain available for audit. Use [direct contrasts](retest-deltas.tsv) and the [final split](split-final.tsv) for interpretation.
 

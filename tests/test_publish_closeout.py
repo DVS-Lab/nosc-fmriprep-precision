@@ -18,8 +18,14 @@ def reviewed(study):
 
 class PublicationTests(unittest.TestCase):
     def test_current_data_and_separate_paired_estimands(self):
+        # Independent identifiers printed by the Linux2 receipt checks, including audit fields.
+        verified = {
+            "split-reference": "split-reference-17fc177e73ff43c8",
+            "retest": "retest-1b2d86fc05f1d4af",
+        }
         for tool in rec.EXPORTS:
-            _, files = pub.render(tool, reviewed(tool))
+            export_id, files = pub.render(tool, reviewed(tool))
+            self.assertEqual(export_id, verified[tool])
             for name, content in files.items():
                 self.assertEqual(content, (rec.HERE / name).read_text())
         split = reviewed("split-reference")["split-final.tsv"]
