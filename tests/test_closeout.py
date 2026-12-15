@@ -145,13 +145,15 @@ class CloseoutTests(unittest.TestCase):
                 dict(
                     inputs=audit.digest(ident),
                     runs=56,
-                    revision="example",
+                    revision="a" * 40,
                     outputs={p.name: checksum(p) for p in q.iterdir()},
                 ),
             )
             log = StringIO()
             with redirect_stdout(log):
-                audit.split(q, root)
+                tables = audit.split(q, root)
+            rec.verify_export("split-reference", tables)
+            self.assertEqual(len(tables["split-final.tsv"]), 27)
             self.assertIn("transforms 672", log.getvalue())
             self.assertIn("100 | +1.00000 [+1.00000,+1.00000] | +2.00000", log.getvalue())
             (folder / "early_100.txt").unlink()

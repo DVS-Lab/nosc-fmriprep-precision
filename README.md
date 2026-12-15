@@ -1,6 +1,8 @@
 # Night Owls fMRIPrep precision experiment
 
-The [Mattoni retest replication](publication/retest/README.md) separates between-person variance, visit effects and paired-run variability in the archived reward data. The [matched registration analysis](docs/retest.md) reads the existing A–F task maps and evaluates the separate D versus G workflow where available.
+**[Final results and interpretation](publication/closeout/README.md)** · Across all four participants, the corrected BOLD average scored higher than the separate reference on different time points. Registration and scoring still use the same anatomical boundary. Reward measurements showed no consistent reduction in run-to-run variability.
+
+The [Mattoni retest replication](publication/retest/README.md) separates between-person variance, visit effects and paired-run variability in the archived reward data. The [matched registration analysis](docs/retest.md) reads the existing A–F task maps and evaluates the separate D versus G workflow for Shared Reward.
 
 The [split-run follow-up](docs/split-reference.md) tests whether the effect of averaging 1 to 100 corrected BOLD volumes persists when registration and evaluation use different parts of each run. It reuses saved echoes and anatomy in a separate checkout.
 

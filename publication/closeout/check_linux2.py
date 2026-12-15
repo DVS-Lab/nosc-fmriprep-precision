@@ -7,7 +7,7 @@ import math
 import os
 from pathlib import Path
 import re
-from statistics import mean, median
+from statistics import mean
 import subprocess
 import sys
 from zipfile import ZipFile
@@ -54,17 +54,24 @@ def split_values(planned, done):
         values = done[prefix]["rows"]
         check(
             len({r["boundary_voxels"] for r in values}) == 1
-            and min(r["boundary_fraction"] for r in values) > 0,
+            and len({r["boundary_fraction"] for r in values}) == 1
+            and values[0]["boundary_voxels"] > 0
+            and 0 < values[0]["boundary_fraction"] <= 1,
             "Inconsistent shared support",
         )
         for side in experiment.BLOCKS:
-            check(len({r["sbref"] for r in values if r["test"] == side}) == 1, "A target changed")
+            check(
+                len({(r["sbref"], r["full_D"]) for r in values if r["test"] == side}) == 1,
+                "Control target changed",
+            )
         for n in SIZES:
             pair = [r for r in values if r["frames"] == n]
             check(
                 all(
                     math.isclose(r["disjoint"] - r["sbref"], r["disjoint_minus_sbref"])
                     and math.isclose(r["overlap"] - r["disjoint"], r["overlap_minus_disjoint"])
+                    and math.isclose(r["full_D"] - r["sbref"], r["full_D_minus_sbref"])
+                    and r["split_rms_mm"] >= 0
                     for r in pair
                 ),
                 "Direction score mismatch",
@@ -149,14 +156,24 @@ def split(q, projects):
         )
     values = {r["comparison"]: r for r in tables["summary"] + same if r["participant"] == "pooled"}
 
+    estimates = []
+
     def cell(key):
         row = values[key]
         check(
             row["observations"] == 56 and row["visits"] == 12 and row["people"] == 4,
             "Incomplete split coverage",
         )
+        estimates.append(
+            dict(
+                comparison=key,
+                unit=row["metric"],
+                **{field: f"{row[field]:+.5f}" for field in ("median", "minimum", "maximum")},
+            )
+        )
         return "{median:+.5f} [{minimum:+.5f},{maximum:+.5f}]".format(**row)
 
+    coverage = min(r["boundary_fraction"] for r in tables["directions"])
     print(
         "Split receipt and scores checked",
         final["revision"][:12],
@@ -169,7 +186,7 @@ def split(q, projects):
         "min gap",
         min(gaps),
         "min coverage",
-        min(r["boundary_fraction"] for r in tables["directions"]),
+        coverage,
     )
     print("Volumes | opposite-A | same-A | same-opposite (points) | RMS (mm), participant ranges")
     for n in SIZES:
@@ -183,6 +200,17 @@ def split(q, projects):
         )
     for k in ("disjoint_100_minus_1", "rms_100_minus_1", "full_D_minus_sbref"):
         print(k, cell(k))
+    audit = dict(
+        revision=final["revision"][:12],
+        runs=len(done),
+        visits=12,
+        people=4,
+        transforms=len(done) * len(experiment.KEYS),
+        direction_rows=len(tables["directions"]),
+        minimum_gap=min(gaps),
+        minimum_boundary_fraction=coverage,
+    )
+    return {"split-final.tsv": estimates, "split-audit.tsv": [audit]}
 
 
 def matched(table, group):
@@ -216,13 +244,18 @@ def directions(agreement, model, c, m, contrast, field):
     people = defaultdict(dict)
     for r in agreement:
         if (r["model"], r["contrast"], r["measure"]) == (model, c, m) and r["participant"] != "pooled":
-            people[r["participant"]][r["strategy"]] = float(r[field])
+            value = float(r[field])
+            check(
+                math.isfinite(value) and value >= 0 and r["strategy"] not in people[r["participant"]],
+                "Invalid individual SD",
+            )
+            people[r["participant"]][r["strategy"]] = value
     check(len(people) == 4, "Incomplete agreement")
     changes = [x[contrast[0]] - x[contrast[2]] for x in people.values()]
     return f"{sum(x < 0 for x in changes)}/{sum(x == 0 for x in changes)}/{sum(x > 0 for x in changes)}"
 
 
-def retest(q, group):
+def retest(q, group, *, publish=False):
     rec = read(q / "receipt.json")
     hashes(q, rec["tables"], RETEST_FILES)
     info = read(q.parent / "sources.json")
@@ -286,6 +319,7 @@ def retest(q, group):
         check(observed == eligible.intersection(fd), "Unmatched task membership")
         print("MRIQC motion values and exact exclusions checked")
     else:
+        check(not publish, "Cannot publish without independent MRIQC check")
         print("MRIQC source archive unavailable for independent FD check")
     coverage = rows(q / "coverage.tsv")
     check(len(coverage) == (263 if group == "ABCDEF" else 176), "Check coverage rows")
@@ -342,29 +376,63 @@ def retest(q, group):
         *models,
         "then people lower/tied/higher for paired SD and visit SD (primary)",
     )
+    deltas = []
+    fits = {(r["contrast"], r["measure"], r["strategy"], r["model"]): r for r in summary}
     for comparison in ("D-A", "F-E") if group == "ABCDEF" else ("G-D",):
         for c, m in OUTCOMES:
             if c == "7" and group == "DG":
                 continue
+            counts = [
+                directions(agreement, model, c, m, comparison, k)
+                for k in ("adjusted_within_session_sd", "adjusted_session_mean_sd")
+            ]
             cells = []
             for name in models:
                 item = diff[c, m, comparison, name]
-                cells.append(
-                    "/".join(
-                        f"{float(item[k]):+.6f}" if item[k] else "NA"
-                        for k in ("session_means", "adjusted_within_session_sd")
-                    )
+                keys = ("session_means", "adjusted_within_session_sd")
+                if publish:
+                    left, right = (fits[c, m, k, name] for k in comparison[::2])
+                    for k in keys:
+                        check(
+                            math.isclose(float(item[k]), float(left[k]) - float(right[k]), abs_tol=1e-12),
+                            "Inconsistent contrast",
+                        )
+                icc, sd = (f"{float(item[k]):+.6f}" if item[k] else "NA" for k in keys)
+                cells.append(icc + "/" + sd)
+                record = dict(
+                    comparison=comparison,
+                    contrast=c,
+                    measure=m,
+                    model=name,
+                    visit_icc_change=icc,
+                    paired_sd_change=sd,
                 )
-            print(
-                comparison,
-                c,
-                m,
-                *cells,
-                *(
-                    directions(agreement, model, c, m, comparison, k)
-                    for k in ("adjusted_within_session_sd", "adjusted_session_mean_sd")
-                ),
-            )
+                for label, count in zip(("paired", "visit"), counts):
+                    for key, value in zip(("lower", "tied", "higher"), count.split("/")):
+                        record[label + "_" + key] = value if name == model else "NA"
+                deltas.append(record)
+            print(comparison, c, m, *cells, *counts)
+
+    audit = dict(
+        group=group,
+        revision=info["code"][:12],
+        eligible=rec["eligible"],
+        included=rec["paired"],
+        mriqc_omissions=len(missing),
+        z_hashes=len(auxiliary),
+        affine_placements=sum(
+            x["method"] == "exploratory 12-parameter standard-to-T1w anatomical FLIRT"
+            for x in places.values()
+        ),
+        minimum_dice=format(min(v["dice"] for v in places.values()), ".3f"),
+        minimum_nacc_fraction=format(min(float(x["NAcc_fraction"]) for x in coverage), ".3f"),
+    )
+    for level in ("run1", "run2", "both_runs", "session_means", "nested"):
+        audit[level + "_person_zero"] = flags[level, "person_boundary"]
+    audit["nested_visit_zero"] = flags["nested", "visit_boundary"]
+    filename = "reported-af.tsv" if group == "ABCDEF" else "reported-dg.tsv"
+    primary = [current[c, m, k] for c, m in OUTCOMES if group == "ABCDEF" or c != "7" for k in group]
+    return {"retest-deltas.tsv": deltas, "retest-audit.tsv": [audit], filename: primary}
 
 
 def command(root, *args):

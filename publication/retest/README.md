@@ -1,6 +1,6 @@
 # What does a higher reward ICC mean?
 
-**Archived Night Owls data · four participants · 44 visits · 88 runs per task.** These results use the original smoothed measurements deposited by [Mattoni et al.](https://doi.org/10.1002/hbm.70512) on [OSF](https://osf.io/df5t9/). Registration strategies A–F and static workflow G require separate measurements on Linux2.
+**Archived Night Owls data · four participants · 44 visits · 88 runs per task.** These results use the original smoothed measurements deposited by [Mattoni et al.](https://doi.org/10.1002/hbm.70512) on [OSF](https://osf.io/df5t9/). The [matched A–F and separate D/G comparisons](../closeout/README.md#did-reward-scores-become-more-stable) use different measurements.
 
 **The partner difference had a higher intraclass correlation (ICC) despite more run-to-run variability.** In the archived multiecho fMRIPrep model, the Brain Reward Signature ICC from both runs was 0.367 for the stranger-versus-computer contrast and 0.214 for reward across partners. The estimated between-person variance was 2.36 times as large for the partner difference. Residual variance was also 1.28 times as large. A larger separation between people can raise an ICC even when the measurements fluctuate more.
 

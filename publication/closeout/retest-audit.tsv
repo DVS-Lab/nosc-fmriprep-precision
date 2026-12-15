@@ -1,0 +1,3 @@
+group	revision	eligible	included	mriqc_omissions	z_hashes	affine_placements	minimum_dice	minimum_nacc_fraction	run1_person_zero	run2_person_zero	both_runs_person_zero	session_means_person_zero	nested_person_zero	nested_visit_zero
+ABCDEF	db0ecc878acd	179	175	4	526	4	0.960	1.000	38	48	12	12	12	76
+DG	db0ecc878acd	90	88	2	352	4	0.960	1.000	4	7	2	4	2	7

@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import re
 from decimal import Decimal as D
 from pathlib import Path
 from statistics import median
@@ -70,7 +71,7 @@ def index(table, group):
         for k in METRICS:
             if r[k] == "NA" and k in METRICS[:2]:
                 continue
-            check(D(r[k]).is_finite() and D(r[k]) >= 0, "Invalid report value")
+            check(re.fullmatch(r"[0-9]+(?:\.[0-9]+)?(?:e[+-][0-9]+)?", r[k]), "Invalid report value")
     return lookup
 
 
@@ -261,6 +262,113 @@ def review():
     )
 
 
+# No free-text fields in a public export. These are the only two study layouts.
+EXPORTS = {
+    "split-reference": ("split-final.tsv", "split-audit.tsv"),
+    "retest": ("retest-deltas.tsv", "retest-audit.tsv", "reported-af.tsv", "reported-dg.tsv"),
+}
+DIRECTIONS = [f"{kind}_{sign}" for kind in ("paired", "visit") for sign in ("lower", "tied", "higher")]
+FLAGS = "run1_person_zero run2_person_zero both_runs_person_zero session_means_person_zero nested_person_zero nested_visit_zero".split()
+
+
+def numeric(r, fields, pattern):
+    check(all(re.fullmatch(pattern, str(r[f])) for f in fields), "Invalid aggregate number")
+
+
+def split_export(data, audit):
+    (info,) = audit
+    fields = "runs visits people transforms direction_rows minimum_gap".split()
+    check(list(info) == ["revision", *fields, "minimum_boundary_fraction"], "Split audit fields")
+    numeric(info, fields, r"[0-9]+")
+    numeric(info, ["minimum_boundary_fraction"], r"[01](?:\.[0-9]+)?")
+    counts = [int(info[k]) for k in fields]
+    check(
+        counts[:5] == [56, 12, 4, 672, 672]
+        and counts[-1] >= 20
+        and 0 < float(info["minimum_boundary_fraction"]) <= 1,
+        "Split denominator, separation or support",
+    )
+    keys = [
+        f"{k}_{n}"
+        for n in SIZES
+        for k in ("disjoint_minus_sbref", "same_minus_A", "overlap_minus_disjoint", "split_rms")
+    ]
+    keys += ["disjoint_100_minus_1", "rms_100_minus_1", "full_D_minus_sbref"]
+    check([r["comparison"] for r in data] == keys, "Incomplete split estimates")
+    for r in data:
+        check(list(r) == ["comparison", "unit", "median", "minimum", "maximum"], "Split fields")
+        numeric(r, ["median", "minimum", "maximum"], r"[+-][0-9]+\.[0-9]{5}")
+        k = r["comparison"]
+        check(r["unit"] == ("mm" if "rms" in k else "points"), "Wrong unit")
+        lo, med, hi = [D(r[f]) for f in ("minimum", "median", "maximum")]
+        check(lo <= med <= hi and (lo >= 0 or not k.startswith("split_rms")), "Invalid range")
+
+
+def retest_export(data, audit, af, dg):
+    fields = "eligible included mriqc_omissions z_hashes affine_placements".split()
+    check([r["group"] for r in audit] == ["ABCDEF", "DG"], "Retest groups")
+    for r, expected in zip(audit, ([179, 175, 4, 526], [90, 88, 2, 352])):
+        check(
+            list(r) == ["group", "revision", *fields, "minimum_dice", "minimum_nacc_fraction", *FLAGS],
+            "Retest audit fields",
+        )
+        numeric(r, [*fields, *FLAGS], r"[0-9]+")
+        numeric(r, ["minimum_dice", "minimum_nacc_fraction"], r"[01]\.[0-9]{3}")
+        check(
+            [int(r[k]) for k in fields[:4]] == expected
+            and int(r["affine_placements"]) <= 4
+            and 0.8 <= float(r["minimum_dice"]) <= 1
+            and 0 < float(r["minimum_nacc_fraction"]) <= 1,
+            "Retest coverage",
+        )
+    estimates = {"ABCDEF": index(af, "ABCDEF"), "DG": index(dg, "DG")}
+    for r in af + dg:
+        check(list(r) == list(FIELDS), "Primary report fields")
+    expected = set()
+    for comparison in ("D-A", "F-E", "G-D"):
+        models = ("workflow_comparison",) if comparison == "G-D" else ("motion_cosine", "plus_acompcor")
+        for c, m in OUTCOMES:
+            if c == "7" and comparison == "G-D":
+                continue
+            for fit in models:
+                for kind in ("native_fit", "post_z_5mm"):
+                    expected.add((comparison, c, m, fit + "_" + kind))
+    keys = ["comparison", "contrast", "measure", "model"]
+    values = ["visit_icc_change", "paired_sd_change"]
+    for r in data:
+        check(list(r) == [*keys, *values, *DIRECTIONS], "Retest fields")
+        key = tuple(r[k] for k in keys)
+        check(key in expected, "Unexpected or duplicate retest result")
+        expected.remove(key)
+        comparison, c, m, model = key
+        numeric(r, values, r"[+-][0-9]+\.[0-9]{6}")
+        if model not in ("motion_cosine_native_fit", "workflow_comparison_native_fit"):
+            check(all(r[k] == "NA" for k in DIRECTIONS), "Participant counts are primary only")
+            continue
+        numeric(r, DIRECTIONS, r"[0-4]")
+        check(
+            all(sum(int(r[k]) for k in fields) == 4 for fields in (DIRECTIONS[:3], DIRECTIONS[3:])),
+            "Missing participant directions",
+        )
+        baseline = estimates["DG" if comparison == "G-D" else "ABCDEF"]
+        for field, delta in zip(("session_means", "adjusted_within_session_sd"), values):
+            a, b = [D(baseline[c, m, strategy][field]) for strategy in comparison[::2]]
+            # Reports round each estimate to five significant digits. Linux2 rounds the difference last.
+            tol = D("0.0000005") + sum(D("0.5").scaleb(v.adjusted() - 4) for v in (a, b) if v)
+            check(abs(a - b - D(r[delta])) <= tol, "Contrast inconsistent with printed estimates")
+    check(not expected, "Missing retest estimates")
+
+
+def verify_export(tool, tables):
+    check(set(tables) == set(EXPORTS[tool]), "Unexpected export files")
+    data, audit, *reports = [tables[k] for k in EXPORTS[tool]]
+    check(all(re.fullmatch("[0-9a-f]{12}", r["revision"]) for r in audit), "Invalid revision")
+    if tool == "retest":
+        retest_export(data, audit, *reports)
+    else:
+        split_export(data, audit)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -302,7 +410,9 @@ def main():
         check(extracted == rows(target), "Interim split snapshot differs")
     interim = rows(target)
     check(len(interim) == 7 and all(r["runs"] == "45" for r in interim), "Interim coverage")
-    print("Rounded reports and interim rows checked. Private Linux2 receipts are a separate check.")
+    for tool, paths in EXPORTS.items():
+        verify_export(tool, {k: rows(HERE / k) for k in paths})
+    print("Public split and retest aggregates checked. Receipt verification requires Linux2.")
 
 
 if __name__ == "__main__":

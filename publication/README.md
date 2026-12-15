@@ -1,6 +1,6 @@
 # Night Owls | Which reference lines up better with anatomy?
 
-**[Study closeout](closeout/README.md)** · Start here for the Figure 1 interpretation, split-run evidence, matched reward estimates and remaining verification limits.
+**[Study closeout](closeout/README.md)** · The final 56-run split and matched reward results are in the closeout. The corrected average retained a +0.773 percentile-point advantage over the separate reference when tested on different time points. Both registration and scoring still use the gray–white boundary.
 
 **Reviewed December 14, 2026** · [Illustrated report](Night-Owls-validation.pdf) · [Night Owls on OpenNeuro](https://openneuro.org/datasets/ds006707/versions/1.1.3) · [Anatomical scores](anatomy.tsv) · [Participant summaries](boundary-by-person.tsv) · [Functional results](reviewed.tsv) · [Methods](../docs/validation.md)
 
