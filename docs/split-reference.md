@@ -22,6 +22,23 @@ cd /ZPOOL/data/projects/nosc-split-reference
 
 Status shows current work, an approximate time remaining after three new runs and the numerical report when verified. Use `./split-reference log` for the supervisor log path and `./split-reference results` for the private report directory. Each active run also has a `registration.log` in the work directory printed by the supervisor. To resume an interrupted experiment, run the same launch command in the existing checkout. A lock prevents a duplicate supervisor there. Verified runs with unchanged inputs and output stamps are reused. Each launch writes its own report and final receipt.
 
+## Plot early versus late displacement alone
+
+The [plotting script](../code/plot_split_disagreement.py) reads an existing summary. It uses the six recorded volume counts on a logarithmic axis, in order from 1 to 100. For each run, we map the same anatomical brain coordinates through the two registrations and calculate the root mean square distance in millimeters. Each fine line shows one participant’s median across visits after taking medians across runs within visits. The heavy line shows the median across the four participants. Lower values mean closer agreement. Both estimates share the motion reference, field processing and anatomy, so agreement alone cannot establish accuracy.
+
+On Linux2, this creates a separate checkout for plotting and leaves the active study untouched.
+
+```bash
+cd /ZPOOL/data/projects &&
+plotdir=$(mktemp -d /ZPOOL/data/projects/nosc-rms-XXXXXX) &&
+git clone --depth 1 https://github.com/DVS-Lab/nosc-fmriprep-precision.git "$plotdir" &&
+q=$(./nosc-split-reference/split-reference results) &&
+py=$(cat nosc-fmriprep-precision-cohort/.nosc/python-path) &&
+"$py" "$plotdir/code/plot_split_disagreement.py" "$q" "$plotdir/figures"
+```
+
+The plotter writes a PDF, PNG, SVG and de-identified TSV. Without a verified receipt it marks the figure interim. Run the last command again in the same shell after verification to create the final files. For final results, it checks the SHA-256 of the summary and the 56-run denominator. The paired change printed for 100 versus 1 volume is calculated within run before aggregation. It can differ from subtracting the plotted medians.
+
 ## Frozen comparison
 
 1. Use all 56 [held-out runs](../manifests/cohort-runs.tsv) from 12 visits in four people. Each contributes 14 runs. The original full-A outputs supply individually motion- and distortion-corrected native echoes. The [SBRef analysis](sbref.md) supplies the audited A registration, which used a separate shortest-echo magnitude SBRef corrected with the motion-aligned mean field, and D, the original whole-run corrected BOLD registration.
