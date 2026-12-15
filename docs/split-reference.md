@@ -1,5 +1,7 @@
 # Does averaging more corrected BOLD volumes help registration?
 
+[Final results for 56 runs](../publication/closeout/README.md#does-averaging-help) · [Automatically publish verified tables](publish-closeout.md)
+
 The [initial comparison](../publication/README.md) gave the corrected run average a small advantage over a separate single-band reference scan (SBRef) on one anatomical measure. The two images used to estimate and evaluate the registration came from different echoes at the same times. This follow-up tests how the advantage changes when the echoes come from different parts of the run.
 
 ## Start on Linux2

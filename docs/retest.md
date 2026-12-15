@@ -1,5 +1,7 @@
 # Repeated reward measurements in Night Owls
 
+[Verified comparison results](../publication/closeout/README.md#did-reward-scores-become-more-stable) · [Automatically publish verified tables](publish-closeout.md)
+
 [Archive results and figure](../publication/retest/README.md) · [Original RetestReliability.R](https://github.com/DVS-Lab/night-owls/blob/ec5197ed1dbf74717497ce69452974f096246dc7/code/Mattoni2025/RetestReliability.R) · [Mattoni et al.](https://doi.org/10.1002/hbm.70512) · [OSF derivatives](https://osf.io/df5t9/)
 
 ## Two separate analyses

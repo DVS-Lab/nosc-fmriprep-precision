@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+cd -- "$(dirname -- "$0")"
+export NOSC_PROJECTS="${NOSC_PROJECTS:-$PWD/..}"
+py=${NOSC_PYTHON:-}
+file="$NOSC_PROJECTS/nosc-fmriprep-precision-cohort/.nosc/python-path"
+if [[ -z $py && -s $file ]]; then py=$(cat "$file"); fi
+export OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 OMP_NUM_THREADS=1
+exec "${py:-python3}" -Bu -m publication.closeout.publish "$@"
